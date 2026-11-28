@@ -1,0 +1,6 @@
+{
+  "name": "ArchBoard — 架构与项目分析白板",
+  "description": "面向技术架构设计与项目分析的实验性绘图白板工具。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
