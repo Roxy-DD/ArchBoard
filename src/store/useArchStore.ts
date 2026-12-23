@@ -14,6 +14,7 @@ import {
   collectGroupSubtreeIds,
   wouldCreateForwardCycle,
 } from '../engine/infoFlowAlgebra';
+import {parseProjectJson, validateProjectObject} from '../engine/projectSchema';
 import {computeLayoutAsync} from '../engine/workerClient';
 import {loadGraphFromIdb, saveGraphToIdbDebounced} from './idbPersistence';
 import type {
@@ -240,6 +241,8 @@ export interface ArchStoreState {
   isHelpOpen: boolean;
   isInspectorCollapsed: boolean;
   pendingSinkConvertNodeId: string | null;
+  hydrationError: string | null;
+  pendingReplacePrompt: {label: string; run: () => void} | null;
   fitViewCounter: number;
   focusNodesRequest: {ids: string[]; maxZoom?: number; nonce: number} | null;
   exportModalTarget: {
@@ -251,6 +254,10 @@ export interface ArchStoreState {
 
   // Actions
   hydrateFromIdb: () => Promise<void>;
+  clearHydrationError: () => void;
+  requestReplaceProject: (label: string, run: () => void) => void;
+  confirmReplaceProject: () => void;
+  cancelReplaceProject: () => void;
   newProject: () => void;
   openBuiltInTemplate: (
     templateId:
@@ -423,36 +430,61 @@ export const useArchStore = create<ArchStoreState>()(
       isHelpOpen: false,
       isInspectorCollapsed: false,
       pendingSinkConvertNodeId: null,
+      hydrationError: null,
+      pendingReplacePrompt: null,
       fitViewCounter: 0,
       focusNodesRequest: null,
       exportModalTarget: null,
 
+      clearHydrationError: () => set({hydrationError: null}),
+
+      requestReplaceProject: (label, run) => {
+        if (!get().isDirty) {
+          run();
+          return;
+        }
+        set({pendingReplacePrompt: {label, run}});
+      },
+
+      confirmReplaceProject: () => {
+        const prompt = get().pendingReplacePrompt;
+        set({pendingReplacePrompt: null});
+        if (prompt) {
+          prompt.run();
+        }
+      },
+
+      cancelReplaceProject: () => set({pendingReplacePrompt: null}),
+
       hydrateFromIdb: async () => {
         const startSeq = localMutationSeq;
-        const saved = await loadGraphFromIdb<Partial<PersistedGraph>>();
+        const saved = await loadGraphFromIdb<unknown>();
         if (localMutationSeq !== startSeq) {
           set({isHydrated: true});
           return;
         }
-        if (
-          saved &&
-          Array.isArray(saved.nodes) &&
-          Array.isArray(saved.edges) &&
-          Array.isArray(saved.segments)
-        ) {
+        if (saved === null) {
+          set({isHydrated: true});
+          return;
+        }
+        const validated = validateProjectObject(saved);
+        if (validated.ok) {
+          const data = validated.data;
           set((s) => ({
-            activePresetId: saved.activePresetId ?? 'custom',
+            activePresetId:
+              (data.activePresetId as PersistedGraph['activePresetId']) ?? 'custom',
             projectName:
-              typeof saved.projectName === 'string' && saved.projectName.trim()
-                ? saved.projectName
+              typeof data.projectName === 'string' && data.projectName.trim()
+                ? data.projectName
                 : 'saved-project.arch.json',
             isDirty: false,
             isHydrated: true,
-            nodes: saved.nodes!,
-            edges: saved.edges!,
-            segments: saved.segments!,
-            groups: Array.isArray(saved.groups) ? saved.groups : [],
-            stories: Array.isArray(saved.stories) ? saved.stories : [],
+            hydrationError: null,
+            nodes: data.nodes,
+            edges: data.edges,
+            segments: data.segments,
+            groups: data.groups,
+            stories: data.stories,
             storyActive: false,
             storyStepIndex: 0,
             storyPlaying: false,
@@ -460,7 +492,10 @@ export const useArchStore = create<ArchStoreState>()(
           }));
           useArchStore.temporal.getState().clear();
         } else {
-          set({isHydrated: true});
+          set({
+            isHydrated: true,
+            hydrationError: `本地缓存数据未通过校验，已回退至默认示例工程（${validated.error}）`,
+          });
         }
       },
 
@@ -1707,57 +1742,47 @@ export const useArchStore = create<ArchStoreState>()(
       },
 
       importJson: (raw, fileName) => {
-        try {
-          const parsed = JSON.parse(raw) as Partial<PersistedGraph>;
-          if (
-            !Array.isArray(parsed.nodes) ||
-            !Array.isArray(parsed.edges) ||
-            !Array.isArray(parsed.segments)
-          ) {
-            return {ok: false, error: 'JSON 缺少有效的 nodes / edges / segments 数组'};
-          }
-          const resolvedName =
-            fileName?.trim() ||
-            (typeof parsed.projectName === 'string' && parsed.projectName.trim()
-              ? parsed.projectName.trim()
-              : 'imported-project.arch.json');
-          const next: PersistedGraph = {
-            activePresetId: 'custom',
-            projectName: resolvedName,
-            nodes: parsed.nodes,
-            edges: parsed.edges,
-            segments: parsed.segments,
-            groups: Array.isArray(parsed.groups) ? parsed.groups : [],
-            stories: Array.isArray(parsed.stories) ? parsed.stories : [],
-          };
-          set((s) => ({
-            ...next,
-            stories: next.stories ?? [],
-            storyActive: false,
-            storyStepIndex: 0,
-            storyPlaying: false,
-            isDirty: false,
-            selectedNodeId: null,
-            selectedNodeIds: [],
-            selectedGroupId: null,
-            selectedEdgeId: null,
-            selectedSegmentId: null,
-            selectedCompositeTarget: null,
-            connectingFromNodeId: null,
-            isInspectorCollapsed: false,
-            pendingSinkConvertNodeId: null,
-            traceIsolation: false,
-            fitViewCounter: s.fitViewCounter + 1,
-          }));
-          persistGraph(next);
-          useArchStore.temporal.getState().clear();
-          return {ok: true};
-        } catch (err) {
-          return {
-            ok: false,
-            error: err instanceof Error ? err.message : 'JSON 解析失败',
-          };
+        const validated = parseProjectJson(raw);
+        if (!validated.ok) {
+          return {ok: false, error: validated.error};
         }
+        const parsed = validated.data;
+        const resolvedName =
+          fileName?.trim() ||
+          (typeof parsed.projectName === 'string' && parsed.projectName.trim()
+            ? parsed.projectName.trim()
+            : 'imported-project.arch.json');
+        const next: PersistedGraph = {
+          activePresetId: 'custom',
+          projectName: resolvedName,
+          nodes: parsed.nodes,
+          edges: parsed.edges,
+          segments: parsed.segments,
+          groups: parsed.groups,
+          stories: parsed.stories,
+        };
+        set((s) => ({
+          ...next,
+          stories: next.stories ?? [],
+          storyActive: false,
+          storyStepIndex: 0,
+          storyPlaying: false,
+          isDirty: false,
+          selectedNodeId: null,
+          selectedNodeIds: [],
+          selectedGroupId: null,
+          selectedEdgeId: null,
+          selectedSegmentId: null,
+          selectedCompositeTarget: null,
+          connectingFromNodeId: null,
+          isInspectorCollapsed: false,
+          pendingSinkConvertNodeId: null,
+          traceIsolation: false,
+          fitViewCounter: s.fitViewCounter + 1,
+        }));
+        persistGraph(next);
+        useArchStore.temporal.getState().clear();
+        return {ok: true};
       },
     }),
     {

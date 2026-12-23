@@ -410,6 +410,7 @@ export function HelpModal() {
   const setHelpOpen = useArchStore((s) => s.setHelpOpen);
   const themeMode = useArchStore((s) => s.themeMode);
   const openBuiltInTemplate = useArchStore((s) => s.openBuiltInTemplate);
+  const requestReplaceProject = useArchStore((s) => s.requestReplaceProject);
   const setDisplayMode = useArchStore((s) => s.setDisplayMode);
   const setDiagnosticsOpen = useArchStore((s) => s.setDiagnosticsOpen);
   const setExportOpen = useArchStore((s) => s.setExportOpen);
@@ -463,15 +464,17 @@ export function HelpModal() {
     openDiagnostics?: boolean;
     toastMsg: string;
   }) => {
-    openBuiltInTemplate(opts.templateId);
-    if (opts.mode) {
-      setDisplayMode(opts.mode);
-    }
-    if (opts.openDiagnostics !== undefined) {
-      setDiagnosticsOpen(opts.openDiagnostics);
-    }
     setHelpOpen(false);
-    toast.success(opts.toastMsg);
+    requestReplaceProject('打开演练示例工程', () => {
+      openBuiltInTemplate(opts.templateId);
+      if (opts.mode) {
+        setDisplayMode(opts.mode);
+      }
+      if (opts.openDiagnostics !== undefined) {
+        setDiagnosticsOpen(opts.openDiagnostics);
+      }
+      toast.success(opts.toastMsg);
+    });
   };
 
   return (

@@ -27,11 +27,17 @@ npm install
 # 启动本地开发服务（端口 3000）
 npm run dev
 
-# 运行全量单元测试（包含代数验证、布局路由、无头引擎）
+# 运行全量单元测试（包含代数验证、布局路由、Schema 校验、无头引擎与 Golden 回归）
 npm test
 
 # TypeScript 类型检查
 npm run lint
+
+# Monorepo 全包类型检查
+npm run turbo:lint
+
+# 校验 Golden 视觉与 IR 回归集
+npm run verify:golden
 
 # 生产构建
 npm run build
@@ -61,19 +67,27 @@ src/
 │   └── leanTheoremRefs.ts           # 诊断码 / 10 项不变式与 Lean 公理/定理 (AX-01..15, T-01..16) 双向映射
 ├── engine/                          # 核心计算引擎（无头纯 TS 与浏览器适配严格隔离）
 │   ├── headless.ts                  # ★ Node/MCP/API 无头总入口（零 DOM / 零浏览器全局依赖）
+│   ├── projectSchema.ts             # Zod v4 运行时 Schema 校验（archboard/v2 与旧版兼容）
 │   ├── infoFlowAlgebra.ts           # 代数求值、10 项不变式检验、生命周期追踪、无状态修复函数
 │   ├── visualFootprint.ts           # 节点/色块/表格外接视觉包络计算与常量规范
-│   ├── edgeGeometry.ts              # 端口锚点、平滑贝塞尔/正交路由、3-Pass 导出避让、标签避让
+│   ├── edgeGeometry.ts              # 统一导出入口（聚合 geometry/ 下拆分模块）
+│   ├── geometry/                    # 拆分后的几何原语、贝塞尔/正交路由、避让与标签布局模块
+│   ├── sceneIr.ts                   # 纯数据渲染中间表示（Scene IR）
 │   ├── elkLayout.ts                 # ELK 层次化布局、保序导出重排与 >1500 节点线性降级
 │   ├── traceLayout.ts               # 单字段/复合溯源主干拉直与侧边自动避让投影
 │   ├── codeExport.ts                # 纯文本/SVG/TS/Mermaid/Audit Markdown 生成器（无 DOM）
 │   ├── pngExport.ts                 # 浏览器 Canvas2D 离屏 2x–8x PNG 光栅化（DOM 隔离）
-│   ├── workerClient.ts              # WebWorker 异步桥接（无 Worker 环境自动降级纯 TS）
-│   └── __tests__/                   # Vitest 单元测试套件（代数 / 路由 / 无头引擎）
+│   ├── rustBridge.ts                # Rust WASM 迁移骨架调度器（当前默认走纯 TS 实现）
+│   ├── workerClient.ts              # WebWorker 异步桥接（受限或无 Worker 环境自动降级纯 TS）
+│   └── __tests__/                   # Vitest 单元测试套件（代数 / 路由 / Schema / IR 回归 / MCP）
 ├── data/                            # 内置 C4、Rust 所有权与工业级预设生成器
+├── hooks/                           # useDialogA11y 等可复用交互与无障碍 Hook
 ├── store/                           # Zustand + Zundo 时光机状态管理与 IndexedDB 持久化
 ├── workers/                         # graphCompute.worker.ts 后台验证与 ELK 线程
-└── components/                      # PixiJS + React 混合 LOD 画布、检查器、诊断抽屉与导出模态框
+└── components/                      # PixiJS + React 混合 LOD 画布、检查器、诊断抽屉、Story 导览、ErrorBoundary 与导出模态框
+packages/                            # Turborepo 工作区拆包（engine-core / formal-spec / schema / mcp-server）
+fixtures/                            # Golden 视觉与 IR 回归测试基准集
+rust/                                # Rust 后端迁移骨架（Cargo workspace）
 docs/
 ├── ARCHITECTURE.md                  # 架构分层、依赖 DAG、纯 TS/DOM 边界、形式化与排布管线
 ├── MCP_AND_API_SPEC.md              # archboard/v2 Schema、无头 API、MCP Tools/Resources 与 REST 契约

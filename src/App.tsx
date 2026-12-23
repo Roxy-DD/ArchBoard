@@ -37,6 +37,7 @@ import {DiagnosticsDrawer} from './components/DiagnosticsDrawer';
 import {FlowRuntimeProvider} from './components/flow/FlowRuntimeContext';
 import {InspectorPanel} from './components/InspectorPanel';
 import {StoryPlayerDock} from './components/StoryPlayerDock';
+import {ConfirmDiscardDialog} from './components/ui/ConfirmDiscardDialog';
 import {Tooltip, TooltipContent, TooltipProvider, TooltipTrigger} from './components/ui/Tooltip';
 import {computeTraceFocusedLayout} from './engine/traceLayout';
 import {
@@ -51,6 +52,7 @@ const CommandPalette = lazy(() => import('./components/CommandPalette'));
 const ExportModal = lazy(() => import('./components/ExportModal'));
 const HelpModal = lazy(() => import('./components/HelpModal'));
 import {computeLayoutAsync, verifyInvariantsAsync} from './engine/workerClient';
+import {subscribePersistError} from './store/idbPersistence';
 import {useArchStore} from './store/useArchStore';
 import type {GraphDiagnostic, VerificationReport} from './types/canvas';
 
@@ -89,11 +91,17 @@ export default function App() {
   const isDiagnosticsOpen = useArchStore((s) => s.isDiagnosticsOpen);
   const isHelpOpen = useArchStore((s) => s.isHelpOpen);
   const isInspectorCollapsed = useArchStore((s) => s.isInspectorCollapsed);
+  const hydrationError = useArchStore((s) => s.hydrationError);
+  const pendingReplacePrompt = useArchStore((s) => s.pendingReplacePrompt);
   const stories = useArchStore((s) => s.stories);
   const storyActive = useArchStore((s) => s.storyActive);
   const storyStepIndex = useArchStore((s) => s.storyStepIndex);
 
   const hydrateFromIdb = useArchStore((s) => s.hydrateFromIdb);
+  const clearHydrationError = useArchStore((s) => s.clearHydrationError);
+  const requestReplaceProject = useArchStore((s) => s.requestReplaceProject);
+  const confirmReplaceProject = useArchStore((s) => s.confirmReplaceProject);
+  const cancelReplaceProject = useArchStore((s) => s.cancelReplaceProject);
   const newProject = useArchStore((s) => s.newProject);
   const openBuiltInTemplate = useArchStore((s) => s.openBuiltInTemplate);
   const markSaved = useArchStore((s) => s.markSaved);
@@ -131,6 +139,31 @@ export default function App() {
     void hydrateFromIdb();
   }, [hydrateFromIdb]);
 
+  // Surface IndexedDB write failure alerts (quota exceeded / private mode)
+  useEffect(() => {
+    return subscribePersistError((evt) => {
+      toast.warning(evt.message, {id: 'idb-persist-warning', duration: 9000});
+    });
+  }, []);
+
+  // Warn once if persisted local snapshot failed Zod schema validation
+  useEffect(() => {
+    if (!hydrationError) return;
+    toast.warning(hydrationError, {duration: 9000});
+    clearHydrationError();
+  }, [hydrationError, clearHydrationError]);
+
+  // Warn user before closing or refreshing the tab with unsaved changes
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
+
   // Initial synchronous report for first render, then updated off-main-thread by Web Worker
   const [report, setReport] = useState<VerificationReport>(() =>
     verifyFrameworkInvariants(nodes, edges, segments, groups, displayMode)
@@ -144,11 +177,17 @@ export default function App() {
     }
     let active = true;
     const timer = window.setTimeout(() => {
-      void verifyInvariantsAsync(nodes, edges, segments, groups, displayMode).then((nextReport) => {
-        if (active && seq === verifyReqRef.current) {
-          setReport(nextReport);
-        }
-      });
+      void verifyInvariantsAsync(nodes, edges, segments, groups, displayMode)
+        .then((nextReport) => {
+          if (active && seq === verifyReqRef.current) {
+            setReport(nextReport);
+          }
+        })
+        .catch(() => {
+          if (active && seq === verifyReqRef.current) {
+            setReport(verifyFrameworkInvariants(nodes, edges, segments, groups, displayMode));
+          }
+        });
     }, 60);
     return () => {
       active = false;
@@ -270,35 +309,41 @@ export default function App() {
       }
     ).showOpenFilePicker;
 
-    if (picker) {
-      try {
-        const [handle] = await picker({
-          multiple: false,
-          types: [
-            {
-              description: 'ArchBoard 架构工程文件',
-              accept: {'application/json': ['.json', '.arch.json']},
-            },
-          ],
-        });
-        if (!handle) return;
-        const file = await handle.getFile();
-        const text = await file.text();
-        const res = importJson(text, file.name);
-        if (res.ok) {
-          activeFileHandleRef.current = handle;
-          toast.success(`已打开工程文件：${file.name}`);
-        } else {
-          toast.error(`打开失败：${res.error}`);
+    const openWithPicker = async () => {
+      if (picker) {
+        try {
+          const [handle] = await picker({
+            multiple: false,
+            types: [
+              {
+                description: 'ArchBoard 架构工程文件',
+                accept: {'application/json': ['.json', '.arch.json']},
+              },
+            ],
+          });
+          if (!handle) return;
+          const file = await handle.getFile();
+          const text = await file.text();
+          const res = importJson(text, file.name);
+          if (res.ok) {
+            activeFileHandleRef.current = handle;
+            toast.success(`已打开工程文件：${file.name}`);
+          } else {
+            toast.error(`打开失败：${res.error}`);
+          }
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          // Fall through to standard <input type="file"> when iframe blocks File System Access API
         }
-        return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        // Fall through to standard <input type="file"> when iframe blocks File System Access API
       }
-    }
-    fileInputRef.current?.click();
-  }, [importJson]);
+      fileInputRef.current?.click();
+    };
+
+    requestReplaceProject('打开本地工程文件', () => {
+      void openWithPicker();
+    });
+  }, [importJson, requestReplaceProject]);
 
   const handleFallbackFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -375,9 +420,30 @@ export default function App() {
   }, [exportJson, markSaved, projectName]);
 
   const handleNewProject = () => {
-    activeFileHandleRef.current = null;
-    newProject();
-    toast.info('已新建空白架构工程图纸');
+    requestReplaceProject('新建空白工程', () => {
+      activeFileHandleRef.current = null;
+      newProject();
+      toast.info('已新建空白架构工程图纸');
+    });
+  };
+
+  const handleOpenTemplate = (
+    templateId:
+      | 'c4-enterprise-clean'
+      | 'c4-ecommerce-faulty'
+      | 'rust-ownership-memory'
+      | 'base'
+      | 'multi-cycle'
+      | 'industrial-10k',
+    label: string,
+    onDone: () => void
+  ) => {
+    setTemplateMenuOpen(false);
+    requestReplaceProject(`切换至「${label}」`, () => {
+      activeFileHandleRef.current = null;
+      openBuiltInTemplate(templateId);
+      onDone();
+    });
   };
 
   const selectedTrace = useMemo(
@@ -797,12 +863,11 @@ export default function App() {
                 <div className="absolute left-0 top-full z-50 mt-1.5 w-80 overflow-hidden rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-[#111a27]">
                   <button
                     type="button"
-                    onClick={() => {
-                      activeFileHandleRef.current = null;
-                      openBuiltInTemplate('c4-enterprise-clean');
-                      setTemplateMenuOpen(false);
-                      toast.success('已加载企业级全链路 C4 架构（嵌套子域旗舰版 · 0 报错）');
-                    }}
+                    onClick={() =>
+                      handleOpenTemplate('c4-enterprise-clean', 'C4 企业级架构', () =>
+                        toast.success('已加载企业级全链路 C4 架构（嵌套子域旗舰版 · 0 报错）')
+                      )
+                    }
                     className="flex w-full cursor-pointer flex-col items-start rounded-md px-2.5 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <span className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
@@ -814,12 +879,11 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      activeFileHandleRef.current = null;
-                      openBuiltInTemplate('rust-ownership-memory');
-                      setTemplateMenuOpen(false);
-                      toast.success('已加载「栈与堆存取机制 & Rust 所有权双图对比」（0 错误 0 警告）');
-                    }}
+                    onClick={() =>
+                      handleOpenTemplate('rust-ownership-memory', 'Rust 所有权双图案例', () =>
+                        toast.success('已加载「栈与堆存取机制 & Rust 所有权双图对比」（0 错误 0 警告）')
+                      )
+                    }
                     className="flex w-full cursor-pointer flex-col items-start rounded-md px-2.5 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <span className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
@@ -831,12 +895,11 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      activeFileHandleRef.current = null;
-                      openBuiltInTemplate('c4-ecommerce-faulty');
-                      setTemplateMenuOpen(false);
-                      toast.info('已加载 C4 电商核心交易与风控架构（含故意埋设的报错与回环）');
-                    }}
+                    onClick={() =>
+                      handleOpenTemplate('c4-ecommerce-faulty', 'C4 电商交易架构（故障诊断）', () =>
+                        toast.info('已加载 C4 电商核心交易与风控架构（含故意埋设的报错与回环）')
+                      )
+                    }
                     className="flex w-full cursor-pointer flex-col items-start rounded-md px-2.5 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <span className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
@@ -848,12 +911,11 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      activeFileHandleRef.current = null;
-                      openBuiltInTemplate('base');
-                      setTemplateMenuOpen(false);
-                      toast.success('已加载极简基准拓扑');
-                    }}
+                    onClick={() =>
+                      handleOpenTemplate('base', '极简验证流', () =>
+                        toast.success('已加载极简基准拓扑')
+                      )
+                    }
                     className="flex w-full cursor-pointer flex-col items-start rounded-md px-2.5 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <span className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
@@ -865,12 +927,11 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      activeFileHandleRef.current = null;
-                      openBuiltInTemplate('multi-cycle');
-                      setTemplateMenuOpen(false);
-                      toast.success('已加载多字段状态回环案例');
-                    }}
+                    onClick={() =>
+                      handleOpenTemplate('multi-cycle', '多字段状态回环拓扑', () =>
+                        toast.success('已加载多字段状态回环案例')
+                      )
+                    }
                     className="flex w-full cursor-pointer flex-col items-start rounded-md px-2.5 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <span className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
@@ -882,12 +943,11 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      activeFileHandleRef.current = null;
-                      openBuiltInTemplate('industrial-10k');
-                      setTemplateMenuOpen(false);
-                      toast.success('已生成 10,000 节点 · 50 子系统工业拓扑工程');
-                    }}
+                    onClick={() =>
+                      handleOpenTemplate('industrial-10k', '万级工业拓扑工程', () =>
+                        toast.success('已生成 10,000 节点 · 50 子系统工业拓扑工程')
+                      )
+                    }
                     className="flex w-full cursor-pointer flex-col items-start rounded-md px-2.5 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <span className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
@@ -1289,6 +1349,23 @@ export default function App() {
           )}
           {isHelpOpen && <HelpModal />}
         </Suspense>
+
+        <ConfirmDiscardDialog
+          isOpen={pendingReplacePrompt !== null}
+          actionLabel={pendingReplacePrompt?.label ?? ''}
+          projectName={projectName}
+          onSaveAndContinue={() => {
+            void (async () => {
+              await handleSaveFile();
+              // Only proceed if user actually saved (not cancelled in Save dialog)
+              if (!useArchStore.getState().isDirty) {
+                confirmReplaceProject();
+              }
+            })();
+          }}
+          onDiscardAndContinue={confirmReplaceProject}
+          onCancel={cancelReplaceProject}
+        />
 
         <Toaster
           theme={themeMode}

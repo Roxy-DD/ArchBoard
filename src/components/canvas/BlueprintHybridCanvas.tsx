@@ -4,11 +4,13 @@ import RBush from 'rbush';
 import {
   AlignHorizontalJustifyCenter,
   AlignVerticalJustifyCenter,
+  AlertTriangle,
   ArrowLeftRight,
   Box,
   Circle,
   Columns3,
   Diamond,
+  Download,
   Expand,
   GitCommitHorizontal,
   Maximize2,
@@ -340,6 +342,9 @@ export function BlueprintHybridCanvas() {
   const [lodLabel, setLodLabel] = useState<LodTier>('micro');
   const [overlayZoom, setOverlayZoom] = useState(1);
   const [isChordPanning, setIsChordPanning] = useState(false);
+  const [webglError, setWebglError] = useState<string | null>(null);
+  const [webglContextLost, setWebglContextLost] = useState(false);
+  const [canvasRetryKey, setCanvasRetryKey] = useState(0);
   const [edgeHandleDragRevision, setEdgeHandleDragRevision] = useState(0);
   const handleSyncRafRef = useRef<number | null>(null);
   const scheduleEdgeHandleSync = useCallback(() => {
@@ -1805,7 +1810,24 @@ export function BlueprintHybridCanvas() {
     if (!host) return;
 
     let cancelled = false;
+    let mountedCanvas: HTMLCanvasElement | null = null;
+    setWebglError(null);
+    setWebglContextLost(false);
     const app = new PIXI.Application();
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      if (!cancelled) {
+        setWebglContextLost(true);
+      }
+    };
+    const handleContextRestored = () => {
+      if (!cancelled) {
+        setWebglContextLost(false);
+        drawGrid();
+        rebuildScene(true);
+      }
+    };
 
     if (typeof window !== 'undefined' && window.matchMedia) {
       pixiRefs.current.reducedMotion = window.matchMedia(
@@ -1830,6 +1852,10 @@ export function BlueprintHybridCanvas() {
           app.destroy(true, {children: true});
           return;
         }
+
+        mountedCanvas = app.canvas;
+        mountedCanvas.addEventListener('webglcontextlost', handleContextLost, false);
+        mountedCanvas.addEventListener('webglcontextrestored', handleContextRestored, false);
 
         host.prepend(app.canvas);
         app.canvas.style.position = 'absolute';
@@ -2326,6 +2352,14 @@ export function BlueprintHybridCanvas() {
             }
           }
         });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : '当前浏览器环境未能初始化 WebGL2 渲染上下文。';
+        setWebglError(msg);
       });
 
     const ro = new ResizeObserver(() => {
@@ -2337,6 +2371,11 @@ export function BlueprintHybridCanvas() {
     return () => {
       cancelled = true;
       ro.disconnect();
+      if (mountedCanvas) {
+        mountedCanvas.removeEventListener('webglcontextlost', handleContextLost);
+        mountedCanvas.removeEventListener('webglcontextrestored', handleContextRestored);
+        mountedCanvas = null;
+      }
       if (handleSyncRafRef.current !== null) {
         window.cancelAnimationFrame(handleSyncRafRef.current);
         handleSyncRafRef.current = null;
@@ -2349,7 +2388,7 @@ export function BlueprintHybridCanvas() {
         refs.app = null;
       }
     };
-  }, [drawGrid, rebuildScene, syncDomTransform]);
+  }, [drawGrid, rebuildScene, syncDomTransform, canvasRetryKey]);
 
   // Smoothly animate ONLY when entering, switching, or exiting straightened trace mainline mode
   useEffect(() => {
@@ -4383,6 +4422,70 @@ export function BlueprintHybridCanvas() {
                 : 'cursor-grab active:cursor-grabbing'
           }`}
         >
+          {(webglError || webglContextLost) && (
+            <div
+              role="alert"
+              className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-slate-100/90 p-6 backdrop-blur-xs dark:bg-[#0b111a]/90"
+            >
+              <div className="w-full max-w-md rounded-2xl border border-amber-300 bg-white p-5 shadow-xl dark:border-amber-800/70 dark:bg-[#111a27]">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+                    <AlertTriangle className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-[14px] font-semibold text-slate-950 dark:text-white">
+                      {webglContextLost
+                        ? '画布 GPU 上下文已暂时中断'
+                        : '无法初始化 WebGL2 画布引擎'}
+                    </h2>
+                    <p className="mt-1 text-[12px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      {webglContextLost
+                        ? '系统正在等待显卡上下文恢复；你的工程数据仍安全保留在本地，也可以先导出备份或手动重试。'
+                        : '请确认浏览器已开启硬件加速或关闭过多的 WebGL 标签页。你的数据不会丢失，可先导出 JSON 备份。'}
+                    </p>
+                    {webglError && (
+                      <p className="mt-1.5 font-mono text-[11px] break-words text-rose-600 dark:text-rose-400">
+                        {webglError}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCanvasRetryKey((k) => k + 1)}
+                    className="inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[12px] font-medium text-white transition-colors hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    重试初始化画布
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const state = useArchStore.getState();
+                      const json = state.exportJson();
+                      const name = state.projectName.endsWith('.json')
+                        ? state.projectName
+                        : `${state.projectName}.arch.json`;
+                      const blob = new Blob([json], {type: 'application/json'});
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = name;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      toast.success(`已导出备份：${name}`);
+                    }}
+                    className="inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[12px] font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0d1520] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    导出工程备份
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Hybrid Micro-LOD DOM Attachment Layer locked 1:1 with WebGL World Matrix */}
           <div
             ref={overlayWrapperRef}

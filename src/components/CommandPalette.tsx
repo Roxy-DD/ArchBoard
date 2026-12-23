@@ -51,6 +51,7 @@ export function CommandPalette() {
   const selectNode = useArchStore((s) => s.selectNode);
   const selectSegment = useArchStore((s) => s.selectSegment);
   const openBuiltInTemplate = useArchStore((s) => s.openBuiltInTemplate);
+  const requestReplaceProject = useArchStore((s) => s.requestReplaceProject);
   const setDisplayMode = useArchStore((s) => s.setDisplayMode);
   const setExportOpen = useArchStore((s) => s.setExportOpen);
   const setHelpOpen = useArchStore((s) => s.setHelpOpen);
@@ -235,7 +236,8 @@ export function CommandPalette() {
     } else if (row.icon === 'verify') {
       setExportOpen(true);
     } else if (row.icon === 'preset' && row.presetId) {
-      openBuiltInTemplate(row.presetId);
+      const presetId = row.presetId;
+      requestReplaceProject(`切换至「${row.label}」`, () => openBuiltInTemplate(presetId));
     }
   };
 
