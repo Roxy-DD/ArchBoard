@@ -93,10 +93,37 @@ describe('headless pure-TypeScript engine barrel', () => {
     expect(result.svg).toContain('</svg>');
     expect(result.svg).toContain(tpl.fileName);
     expect(result.svg).toContain('Heap Free');
+    expect(result.svg).toContain('bp-grid-major');
     expect(result.typescript).toContain('export const ARCH_NODES');
     expect(result.typescript).toContain('export const ARCH_EDGES');
     expect(result.mermaid).toContain('flowchart TD');
     expect(result.auditMarkdown).toContain('形式化不变式检验');
+
+    const dotsRes = await runHeadlessExportPipeline(
+      {
+        projectName: tpl.fileName,
+        nodes: tpl.nodes,
+        edges: tpl.edges,
+        segments: tpl.segments,
+        groups: tpl.groups,
+      },
+      {layoutStrategy: 'none', backgroundMode: 'dots'}
+    );
+    expect(dotsRes.svg).toContain('bp-dot-major');
+    expect(dotsRes.svg).not.toContain('bp-grid-major');
+
+    const blankRes = await runHeadlessExportPipeline(
+      {
+        projectName: tpl.fileName,
+        nodes: tpl.nodes,
+        edges: tpl.edges,
+        segments: tpl.segments,
+        groups: tpl.groups,
+      },
+      {layoutStrategy: 'none', backgroundMode: 'blank'}
+    );
+    expect(blankRes.svg).not.toContain('bp-grid-major');
+    expect(blankRes.svg).not.toContain('bp-dot-major');
   });
 
   it('applies layout overrides immutably without mutating original node array', () => {

@@ -13,15 +13,20 @@ import {
   FilePlus2,
   FolderOpen,
   GitFork,
+  Grid3x3,
+  Grip,
   HelpCircle,
   Layers,
   LayoutGrid,
   Moon,
   OctagonAlert,
+  Play,
   RotateCcw,
   Save,
   Search,
+  SlidersHorizontal,
   Spline,
+  Square,
   Sun,
   Table2,
 } from 'lucide-react';
@@ -31,6 +36,7 @@ import {CanvasDock} from './components/CanvasDock';
 import {DiagnosticsDrawer} from './components/DiagnosticsDrawer';
 import {FlowRuntimeProvider} from './components/flow/FlowRuntimeContext';
 import {InspectorPanel} from './components/InspectorPanel';
+import {StoryPlayerDock} from './components/StoryPlayerDock';
 import {Tooltip, TooltipContent, TooltipProvider, TooltipTrigger} from './components/ui/Tooltip';
 import {computeTraceFocusedLayout} from './engine/traceLayout';
 import {
@@ -67,6 +73,7 @@ export default function App() {
   const segments = useArchStore((s) => s.segments);
   const groups = useArchStore((s) => s.groups);
   const themeMode = useArchStore((s) => s.themeMode);
+  const backgroundMode = useArchStore((s) => s.backgroundMode);
   const displayMode = useArchStore((s) => s.displayMode);
   const edgeRoutingMode = useArchStore((s) => s.edgeRoutingMode);
   const showGroups = useArchStore((s) => s.showGroups);
@@ -81,17 +88,24 @@ export default function App() {
   const isExportOpen = useArchStore((s) => s.isExportOpen);
   const isDiagnosticsOpen = useArchStore((s) => s.isDiagnosticsOpen);
   const isHelpOpen = useArchStore((s) => s.isHelpOpen);
+  const isInspectorCollapsed = useArchStore((s) => s.isInspectorCollapsed);
+  const stories = useArchStore((s) => s.stories);
+  const storyActive = useArchStore((s) => s.storyActive);
+  const storyStepIndex = useArchStore((s) => s.storyStepIndex);
 
   const hydrateFromIdb = useArchStore((s) => s.hydrateFromIdb);
   const newProject = useArchStore((s) => s.newProject);
   const openBuiltInTemplate = useArchStore((s) => s.openBuiltInTemplate);
   const markSaved = useArchStore((s) => s.markSaved);
-  const toggleThemeMode = useArchStore((s) => s.toggleThemeMode);
+  const setThemeMode = useArchStore((s) => s.setThemeMode);
+  const setBackgroundMode = useArchStore((s) => s.setBackgroundMode);
   const setDisplayMode = useArchStore((s) => s.setDisplayMode);
   const setEdgeRoutingMode = useArchStore((s) => s.setEdgeRoutingMode);
   const toggleShowGroups = useArchStore((s) => s.toggleShowGroups);
   const collapseAllGroups = useArchStore((s) => s.collapseAllGroups);
   const triggerFitView = useArchStore((s) => s.triggerFitView);
+  const startStoryMode = useArchStore((s) => s.startStoryMode);
+  const stopStoryMode = useArchStore((s) => s.stopStoryMode);
   const setCommandOpen = useArchStore((s) => s.setCommandOpen);
   const setExportOpen = useArchStore((s) => s.setExportOpen);
   const setDiagnosticsOpen = useArchStore((s) => s.setDiagnosticsOpen);
@@ -110,6 +124,7 @@ export default function App() {
   const prevLayoutWarnCountRef = useRef<number | null>(null);
   const isAutoLayoutingRef = useRef(false);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [viewSettingsOpen, setViewSettingsOpen] = useState(false);
 
   // Hydrate persisted project from IndexedDB on initial mount
   useEffect(() => {
@@ -237,13 +252,16 @@ export default function App() {
     prevLayoutWarnCountRef.current = count;
   }, [layoutWarnings]);
 
-  // Close template menu on outside click
+  // Close header/workspace dropdowns on outside click
   useEffect(() => {
-    if (!templateMenuOpen) return;
-    const close = () => setTemplateMenuOpen(false);
+    if (!templateMenuOpen && !viewSettingsOpen) return;
+    const close = () => {
+      setTemplateMenuOpen(false);
+      setViewSettingsOpen(false);
+    };
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
-  }, [templateMenuOpen]);
+  }, [templateMenuOpen, viewSettingsOpen]);
 
   const handleOpenFile = useCallback(async () => {
     const picker = (
@@ -432,6 +450,12 @@ export default function App() {
     return null;
   }, [selectedCompositeTrace, selectedTrace, nodes, edges, segments, displayMode]);
 
+  const activeStoryStep = useMemo(() => {
+    if (!storyActive || stories.length === 0) return null;
+    const clamped = Math.max(0, Math.min(stories.length - 1, storyStepIndex));
+    return stories[clamped] ?? null;
+  }, [storyActive, stories, storyStepIndex]);
+
   const highlightedNodeIds = useMemo(() => {
     if (selectedCompositeTrace) return new Set(selectedCompositeTrace.visitedNodeIds);
     if (selectedTrace) return new Set(selectedTrace.visitedNodeIds);
@@ -439,6 +463,7 @@ export default function App() {
     if (selectedNodeId) return new Set([selectedNodeId]);
     if (selectedEdge) return new Set([selectedEdge.sourceId, selectedEdge.targetId]);
     if (selectedGroupId) return collectGroupSubtreeIds(selectedGroupId, groups).nodeIds;
+    if (activeStoryStep) return new Set(activeStoryStep.focusNodeIds);
     return new Set<string>();
   }, [
     selectedCompositeTrace,
@@ -448,6 +473,7 @@ export default function App() {
     selectedEdge,
     selectedGroupId,
     groups,
+    activeStoryStep,
   ]);
 
   const highlightedEdgeIds = useMemo(() => {
@@ -461,8 +487,17 @@ export default function App() {
           .map((e) => e.id)
       );
     }
+    if (activeStoryStep?.focusEdgeIds) return new Set(activeStoryStep.focusEdgeIds);
     return new Set<string>();
-  }, [selectedCompositeTrace, selectedTrace, selectedEdgeId, selectedNodeId, selectedNodeIds.length, edges]);
+  }, [
+    selectedCompositeTrace,
+    selectedTrace,
+    selectedEdgeId,
+    selectedNodeId,
+    selectedNodeIds.length,
+    edges,
+    activeStoryStep,
+  ]);
 
   const compositeSegmentIds = useMemo(() => {
     if (!selectedCompositeTrace) return new Set<string>();
@@ -522,14 +557,17 @@ export default function App() {
   const hasActiveHighlight =
     isFlowTracing ||
     (selectedNodeId !== null && selectedNodeIds.length <= 1) ||
-    selectedEdgeId !== null;
+    selectedEdgeId !== null ||
+    activeStoryStep !== null;
   const activeAccentColor = selectedCompositeTrace
     ? '#9e3b2b'
-    : selectedTrace?.segment.fillColor ?? (themeMode === 'dark' ? '#38bdf8' : '#2563eb');
+    : selectedTrace?.segment.fillColor ??
+      activeStoryStep?.accentColor ??
+      (themeMode === 'dark' ? '#38bdf8' : '#2563eb');
   const activeStepOrderMap =
     selectedCompositeTrace?.stepOrderByNodeId ?? selectedTrace?.stepOrderByNodeId;
 
-  // Global keyboard shortcuts: Help / Save / Undo / Redo / Delete / Escape
+  // Global keyboard shortcuts: Help / Command / Save / Undo / Redo / Delete / Escape
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -540,22 +578,33 @@ export default function App() {
           target.tagName === 'SELECT' ||
           target.isContentEditable);
 
-      if (e.key === 'Escape' && isHelpOpen) {
-        e.preventDefault();
-        setHelpOpen(false);
-        return;
-      }
-      if (isTyping) return;
-
       const isMod = e.metaKey || e.ctrlKey;
-      if (!isMod && !e.altKey && (e.key === '?' || e.key === 'F1')) {
-        e.preventDefault();
-        setHelpOpen(!isHelpOpen);
-        return;
-      }
+      const store = useArchStore.getState();
+      const hasBlockingModal = store.isCommandOpen || store.isHelpOpen || store.isExportOpen;
+
       if (isMod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setCommandOpen(!useArchStore.getState().isCommandOpen);
+        if (store.isHelpOpen) setHelpOpen(false);
+        if (store.isExportOpen) setExportOpen(false);
+        setCommandOpen(!store.isCommandOpen);
+        return;
+      }
+
+      // Never trigger canvas/global actions while a modal dialog is open
+      if (hasBlockingModal) return;
+
+      if (e.key === 'Escape' && (templateMenuOpen || viewSettingsOpen)) {
+        e.preventDefault();
+        setTemplateMenuOpen(false);
+        setViewSettingsOpen(false);
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (!isMod && !e.altKey && (e.key === '?' || e.key === 'F1')) {
+        e.preventDefault();
+        setHelpOpen(true);
         return;
       }
       if (isMod && e.key.toLowerCase() === 's') {
@@ -597,8 +646,10 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    isHelpOpen,
+    templateMenuOpen,
+    viewSettingsOpen,
     setHelpOpen,
+    setExportOpen,
     setCommandOpen,
     selectedNodeId,
     selectedNodeIds,
@@ -657,21 +708,30 @@ export default function App() {
   );
 
   const anyGroupCollapsed = groups.some((g) => g.collapsed);
+  const hasInspectorExpanded =
+    Boolean(
+      selectedNode ||
+        selectedNodeIds.length > 1 ||
+        selectedGroup ||
+        selectedEdge ||
+        selectedTrace ||
+        selectedCompositeTrace
+    ) && !isInspectorCollapsed;
 
   return (
     <TooltipProvider delayDuration={220}>
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#f7f8fa] text-slate-900 dark:bg-[#0b111a] dark:text-slate-100">
         {/* Strict 3-zone Engineering Workbench Header */}
-        <header className="z-30 flex h-12 shrink-0 items-center justify-between gap-6 border-b border-slate-200 bg-white/95 px-5 backdrop-blur-sm dark:border-slate-800 dark:bg-[#111a27]/95">
+        <header className="z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-sm sm:gap-5 sm:px-5 dark:border-slate-800 dark:bg-[#111a27]/95">
           {/* Left: Brand + Active Project Document */}
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             <span className="text-[15px] font-semibold tracking-tight text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-100">
               ArchBoard
             </span>
-            <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
+            <span className="hidden text-slate-300 sm:inline dark:text-slate-600" aria-hidden="true">
               /
             </span>
-            <span className="max-w-[240px] truncate font-mono text-[12px] font-medium text-slate-600 dark:text-slate-300">
+            <span className="hidden max-w-[110px] truncate font-mono text-[12px] font-medium text-slate-600 sm:inline md:max-w-[180px] lg:max-w-[240px] dark:text-slate-300">
               {projectName}
               {isDirty ? ' *' : ''}
             </span>
@@ -679,42 +739,55 @@ export default function App() {
 
           {/* Center: File Engineering Operations & Search */}
           <nav
-            className="flex items-center gap-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-300"
+            className="flex min-w-0 items-center gap-0.5 text-[12px] font-medium text-slate-700 sm:gap-1.5 dark:text-slate-300"
             aria-label="工程文件操作栏"
           >
             <button
               type="button"
               onClick={handleNewProject}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors hover:bg-slate-100 hover:text-slate-950 whitespace-nowrap shrink-0 dark:hover:bg-slate-800 dark:hover:text-white"
+              aria-label="新建空白工程"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 transition-colors hover:bg-slate-100 hover:text-slate-950 whitespace-nowrap shrink-0 sm:px-2.5 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
-              <span>新建</span>
+              <span className="hidden md:inline">新建</span>
             </button>
 
             <button
               type="button"
               onClick={() => void handleOpenFile()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors hover:bg-slate-100 hover:text-slate-950 whitespace-nowrap shrink-0 dark:hover:bg-slate-800 dark:hover:text-white"
+              aria-label="打开本地工程文件"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 transition-colors hover:bg-slate-100 hover:text-slate-950 whitespace-nowrap shrink-0 sm:px-2.5 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <FolderOpen className="h-3.5 w-3.5" />
-              <span>打开</span>
+              <span className="hidden md:inline">打开</span>
             </button>
 
             <button
               type="button"
               onClick={() => void handleSaveFile()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors hover:bg-slate-100 hover:text-slate-950 whitespace-nowrap shrink-0 dark:hover:bg-slate-800 dark:hover:text-white"
+              aria-label="保存工程文件 (⌘S)"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 transition-colors hover:bg-slate-100 hover:text-slate-950 whitespace-nowrap shrink-0 sm:px-2.5 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>保存 ⌘S</span>
+              <span className="hidden sm:inline">
+                保存<span className="hidden lg:inline"> ⌘S</span>
+              </span>
             </button>
 
             {/* Built-in Reference Projects Dropdown */}
-            <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <div
+              className="relative"
+              onClick={(e) => e.stopPropagation()}
+            >
               <button
                 type="button"
-                onClick={() => setTemplateMenuOpen((v) => !v)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 transition-colors hover:bg-slate-100 hover:text-slate-950 whitespace-nowrap shrink-0 dark:hover:bg-slate-800 dark:hover:text-white"
+                aria-expanded={templateMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => {
+                  setViewSettingsOpen(false);
+                  setTemplateMenuOpen((v) => !v);
+                }}
+                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md px-2 transition-colors hover:bg-slate-100 hover:text-slate-950 whitespace-nowrap shrink-0 sm:px-2.5 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 <span>示例工程</span>
                 <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
@@ -745,15 +818,15 @@ export default function App() {
                       activeFileHandleRef.current = null;
                       openBuiltInTemplate('rust-ownership-memory');
                       setTemplateMenuOpen(false);
-                      toast.success('已加载「Rust 所有权与栈/堆存取过程」（10 节点 · 9 字段 · 0 错误 0 警告）');
+                      toast.success('已加载「栈与堆存取机制 & Rust 所有权双图对比」（0 错误 0 警告）');
                     }}
                     className="flex w-full cursor-pointer flex-col items-start rounded-md px-2.5 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <span className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
-                      Rust 所有权与栈/堆存取机制（教学案例）
+                      栈堆存取流程 &amp; Rust 所有权（双图教学案例）
                     </span>
                     <span className="text-[11px] text-orange-700 dark:text-orange-400">
-                      10 节点 · 9 嵌套域 · Copy / Move 拦截 / Borrow 归还 / 唯一 Drop
+                      左图 3 阶段栈/堆存取对照 · 右图 Borrow/Move/唯一 Drop
                     </span>
                   </button>
                   <button
@@ -833,10 +906,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors hover:bg-slate-100 hover:text-slate-950 whitespace-nowrap shrink-0 dark:hover:bg-slate-800 dark:hover:text-white"
+              aria-label="全局检索图元与命令 (⌘K)"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 transition-colors hover:bg-slate-100 hover:text-slate-950 whitespace-nowrap shrink-0 sm:px-2.5 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <Search className="h-3.5 w-3.5" />
-              <span>检索 ⌘K</span>
+              <span className="hidden sm:inline">
+                检索<span className="hidden lg:inline"> ⌘K</span>
+              </span>
             </button>
 
             <input
@@ -848,12 +924,14 @@ export default function App() {
             />
           </nav>
 
-          {/* Right: Live Diagnostics Toggle & Export Modal Trigger */}
-          <div className="flex items-center gap-2">
+          {/* Right: Live Diagnostics Toggle, Help & Export Modal Trigger */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setDiagnosticsOpen(!isDiagnosticsOpen)}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+              aria-pressed={isDiagnosticsOpen}
+              aria-label={`打开拓扑诊断台 (${errorCount} 错误, ${warningCount} 警告)`}
+              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums sm:px-2.5 ${
                 errorCount > 0
                   ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-950'
                   : warningCount > 0
@@ -862,18 +940,21 @@ export default function App() {
               }`}
             >
               {errorCount > 0 ? (
-                <OctagonAlert className="h-3.5 w-3.5" />
+                <OctagonAlert className="h-3.5 w-3.5 shrink-0" />
               ) : warningCount > 0 ? (
-                <AlertTriangle className="h-3.5 w-3.5" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               ) : (
-                <CheckCircle2 className="h-3.5 w-3.5" />
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span>
+              <span className="hidden md:inline">
                 {errorCount > 0
                   ? `${errorCount} 错误 · ${warningCount} 警告`
                   : warningCount > 0
                     ? `0 错误 · ${warningCount} 警告`
                     : '拓扑校验正常'}
+              </span>
+              <span className="md:hidden">
+                {errorCount + warningCount > 0 ? `${errorCount}/${warningCount}` : '正常'}
               </span>
             </button>
 
@@ -883,10 +964,12 @@ export default function App() {
                   type="button"
                   onClick={() => setHelpOpen(true)}
                   aria-label="打开使用指南与设计原理"
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-950 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-[#0d1520] dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 text-[12px] font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-950 whitespace-nowrap shrink-0 sm:px-2.5 dark:border-slate-700 dark:bg-[#0d1520] dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
                 >
                   <HelpCircle className="h-3.5 w-3.5" />
-                  <span>帮助 ?</span>
+                  <span className="hidden sm:inline">
+                    帮助<span className="hidden lg:inline"> ?</span>
+                  </span>
                 </button>
               </TooltipTrigger>
               <TooltipContent>使用指南、设计原理与实战演练 (?)</TooltipContent>
@@ -895,7 +978,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setExportOpen(true)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              aria-label="打开导出中心"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-slate-900 px-2.5 text-[12px] font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0 sm:px-3 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
             >
               <Code2 className="h-3.5 w-3.5" />
               <span>导出</span>
@@ -904,10 +988,13 @@ export default function App() {
         </header>
 
         {/* Main Blueprint Whiteboard Viewport */}
-        <main className="relative flex-1 overflow-hidden">
-          {/* Compact Workspace View Controls */}
-          <div className="pointer-events-auto absolute left-4 top-3.5 z-20 flex flex-wrap items-center gap-2">
-            {/* Display mode */}
+        <main
+          className="group/workspace relative flex-1 overflow-hidden"
+          data-inspector-expanded={hasInspectorExpanded ? 'true' : 'false'}
+        >
+          {/* Compact Workspace Core Toolbar (4 high-frequency actions + View Settings Popover) */}
+          <div className="pointer-events-auto absolute left-4 top-3.5 z-20 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 md:group-data-[inspector-expanded=true]/workspace:max-w-[calc(100%-25rem)]">
+            {/* 1. Display mode */}
             <div
               className="flex items-center gap-0.5 rounded-lg border border-slate-300 bg-white/95 p-0.5 shadow-xs backdrop-blur-sm dark:border-slate-700 dark:bg-[#111a27]/95"
               role="group"
@@ -916,6 +1003,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setDisplayMode('bars')}
+                aria-pressed={displayMode === 'bars'}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                   displayMode === 'bars'
                     ? 'bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950'
@@ -928,6 +1016,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setDisplayMode('table')}
+                aria-pressed={displayMode === 'table'}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                   displayMode === 'table'
                     ? 'bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950'
@@ -939,7 +1028,7 @@ export default function App() {
               </button>
             </div>
 
-            {/* Edge Routing mode: Bezier vs Orthogonal CAD */}
+            {/* 2. Edge Routing mode: Bezier vs Orthogonal CAD */}
             <div
               className="flex items-center gap-0.5 rounded-lg border border-slate-300 bg-white/95 p-0.5 shadow-xs backdrop-blur-sm dark:border-slate-700 dark:bg-[#111a27]/95"
               role="group"
@@ -948,6 +1037,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setEdgeRoutingMode('bezier')}
+                aria-pressed={edgeRoutingMode === 'bezier'}
                 className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                   edgeRoutingMode === 'bezier'
                     ? 'bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950'
@@ -960,6 +1050,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setEdgeRoutingMode('orthogonal')}
+                aria-pressed={edgeRoutingMode === 'orthogonal'}
                 className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                   edgeRoutingMode === 'orthogonal'
                     ? 'bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950'
@@ -971,36 +1062,7 @@ export default function App() {
               </button>
             </div>
 
-            {groups.length > 0 && (
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={toggleShowGroups}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium shadow-xs backdrop-blur-sm transition-colors whitespace-nowrap shrink-0 ${
-                    showGroups
-                      ? 'border-slate-900 bg-white text-slate-950 dark:border-sky-400 dark:bg-[#111a27] dark:text-white'
-                      : 'border-slate-300 bg-white/95 text-slate-600 hover:text-slate-950 dark:border-slate-700 dark:bg-[#111a27]/95 dark:text-slate-400 dark:hover:text-white'
-                  }`}
-                >
-                  <Box className="h-3.5 w-3.5" />
-                  分组边界
-                </button>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => collapseAllGroups(!anyGroupCollapsed)}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white/95 px-2.5 py-1.5 text-[12px] font-medium text-slate-700 shadow-xs backdrop-blur-sm transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-[#111a27]/95 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      <Layers className="h-3.5 w-3.5" />
-                      {anyGroupCollapsed ? '展开全部子域' : '折叠全部子域'}
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>将分组折叠为子系统黑盒以降低大型图密度</TooltipContent>
-                </Tooltip>
-              </div>
-            )}
-
+            {/* 3. Fit Viewport */}
             <button
               type="button"
               onClick={triggerFitView}
@@ -1010,29 +1072,161 @@ export default function App() {
               适配视角
             </button>
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={toggleThemeMode}
-                  aria-label="切换深浅图纸主题"
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white/95 px-2.5 py-1.5 text-[12px] font-medium text-slate-700 shadow-xs backdrop-blur-sm transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-[#111a27]/95 dark:text-slate-200 dark:hover:bg-slate-800"
+            {/* 4. Story Mode */}
+            {stories.length > 0 && (
+              <button
+                type="button"
+                onClick={() => (storyActive ? stopStoryMode() : startStoryMode(0))}
+                aria-pressed={storyActive}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium shadow-xs backdrop-blur-sm transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                  storyActive
+                    ? 'border-sky-600 bg-sky-600 text-white hover:bg-sky-700 dark:border-sky-400 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400'
+                    : 'border-slate-300 bg-white/95 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#111a27]/95 dark:text-slate-200 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Play className="h-3.5 w-3.5" />
+                <span>{storyActive ? '退出演示' : `分步导览 (${stories.length})`}</span>
+              </button>
+            )}
+
+            {/* 5. Consolidated View Settings Popover (Background, Theme, Group Boundaries) */}
+            <div className="relative" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                aria-expanded={viewSettingsOpen}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setTemplateMenuOpen(false);
+                  setViewSettingsOpen((v) => !v);
+                }}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium shadow-xs backdrop-blur-sm transition-colors whitespace-nowrap shrink-0 ${
+                  viewSettingsOpen
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-sky-400 dark:bg-sky-500 dark:text-slate-950'
+                    : 'border-slate-300 bg-white/95 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#111a27]/95 dark:text-slate-200 dark:hover:bg-slate-800'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>视图设置</span>
+              </button>
+
+              {viewSettingsOpen && (
+                <div
+                  role="dialog"
+                  aria-label="视图与图纸外观设置"
+                  className="absolute left-0 top-full z-30 mt-2 w-72 space-y-3.5 rounded-xl border border-slate-300 bg-white p-3.5 shadow-lg dark:border-slate-700 dark:bg-[#111a27]"
                 >
-                  {themeMode === 'dark' ? (
-                    <>
-                      <Sun className="h-3.5 w-3.5 text-amber-400" />
-                      深色蓝图
-                    </>
-                  ) : (
-                    <>
-                      <Moon className="h-3.5 w-3.5 text-slate-600" />
-                      浅色图纸
-                    </>
+                  {/* Background Pattern */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      图纸背景样式（同步导出）
+                    </div>
+                    <div
+                      className="grid grid-cols-3 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-800 dark:bg-[#0d1520]"
+                      role="group"
+                      aria-label="图纸背景样式"
+                    >
+                      {(
+                        [
+                          {id: 'grid', label: '网格', icon: Grid3x3},
+                          {id: 'dots', label: '网点', icon: Grip},
+                          {id: 'blank', label: '空白', icon: Square},
+                        ] as const
+                      ).map((opt) => {
+                        const Icon = opt.icon;
+                        const active = backgroundMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setBackgroundMode(opt.id)}
+                            aria-pressed={active}
+                            className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-md py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap ${
+                              active
+                                ? 'bg-white text-slate-950 shadow-xs dark:bg-slate-800 dark:text-white'
+                                : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white'
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Theme Mode */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      工作台色彩主题
+                    </div>
+                    <div
+                      className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-800 dark:bg-[#0d1520]"
+                      role="group"
+                      aria-label="工作台色彩主题"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setThemeMode('light')}
+                        aria-pressed={themeMode === 'light'}
+                        className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap ${
+                          themeMode === 'light'
+                            ? 'bg-white text-slate-950 shadow-xs dark:bg-slate-800 dark:text-white'
+                            : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white'
+                        }`}
+                      >
+                        <Sun className="h-3.5 w-3.5 text-amber-500" />
+                        浅色图纸
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setThemeMode('dark')}
+                        aria-pressed={themeMode === 'dark'}
+                        className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap ${
+                          themeMode === 'dark'
+                            ? 'bg-white text-slate-950 shadow-xs dark:bg-slate-800 dark:text-white'
+                            : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white'
+                        }`}
+                      >
+                        <Moon className="h-3.5 w-3.5 text-sky-400" />
+                        深色蓝图
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Group Boundaries & Collapse */}
+                  {groups.length > 0 && (
+                    <div className="space-y-1.5 border-t border-slate-200 pt-3 dark:border-slate-800">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        子系统域控制 ({groups.length})
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={toggleShowGroups}
+                          aria-pressed={showGroups}
+                          className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap ${
+                            showGroups
+                              ? 'border-slate-900 bg-slate-900 text-white dark:border-sky-500 dark:bg-sky-500 dark:text-slate-950'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <Box className="h-3.5 w-3.5" />
+                          分组边界
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => collapseAllGroups(!anyGroupCollapsed)}
+                          className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                          {anyGroupCollapsed ? '展开全部' : '折叠全部'}
+                        </button>
+                      </div>
+                    </div>
                   )}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>切换浅色工程图纸 / 深色蓝图工作台</TooltipContent>
-            </Tooltip>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* PixiJS 8 WebGL2 + rbush + Hybrid DOM Blueprint Whiteboard */}
@@ -1046,8 +1240,11 @@ export default function App() {
           {/* Interactive Diagnostics Alert Drawer */}
           <DiagnosticsDrawer report={report} />
 
+          {/* Interactive Guided Teaching Story Player */}
+          <StoryPlayerDock />
+
           {/* Quiet bottom-left blueprint legend & real scale readout */}
-          <div className="pointer-events-none absolute bottom-3.5 left-4 z-10 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+          <div className="pointer-events-none absolute bottom-3.5 left-4 z-10 hidden flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500 tabular-nums md:flex dark:text-slate-400">
             <span>○ 产生</span>
             <span aria-hidden="true">·</span>
             <span>◇ 计算</span>
@@ -1095,7 +1292,8 @@ export default function App() {
 
         <Toaster
           theme={themeMode}
-          position="bottom-center"
+          position="top-center"
+          offset={58}
           richColors
           closeButton
         />

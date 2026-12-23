@@ -1,0 +1,732 @@
+{
+  "schema": "archboard/golden-v1",
+  "templateId": "rust-ownership-memory",
+  "document": {
+    "schema": "archboard/v2",
+    "projectName": "rust-stack-heap-and-ownership.arch.json",
+    "nodes": [
+      {
+        "id": "sh-stack-push-src",
+        "name": "入栈写入 (Push · LIFO)",
+        "subtitle": "固定已知大小 · 栈顶 O(1) 无需找空位",
+        "shape": "circle",
+        "role": "source",
+        "x": -1540,
+        "y": -720,
+        "width": 86,
+        "height": 86,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "sh-heap-alloc-src",
+        "name": "堆分配器 (Heap Alloc)",
+        "subtitle": "大小未知/可变 · 找足够空位并记账",
+        "shape": "circle",
+        "role": "source",
+        "x": -920,
+        "y": -720,
+        "width": 86,
+        "height": 86,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "sh-ptr-to-stack",
+        "name": "堆地址指针写回栈顶",
+        "subtitle": "返回固定 ptr/len/cap（类比餐馆领位）",
+        "shape": "diamond",
+        "role": "compute",
+        "x": -920,
+        "y": -450,
+        "width": 102,
+        "height": 102,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "sh-stack-read",
+        "name": "栈邻近直接读取 (Fast)",
+        "subtitle": "栈顶按偏移直读 · 数据紧邻跳转少",
+        "shape": "diamond",
+        "role": "compute",
+        "x": -1540,
+        "y": -100,
+        "width": 102,
+        "height": 102,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "sh-heap-read",
+        "name": "指针跳转读堆 (*ptr · Slow)",
+        "subtitle": "先读栈 ptr 再跳堆址（如服务员跨桌）",
+        "shape": "diamond",
+        "role": "compute",
+        "x": -920,
+        "y": -100,
+        "width": 102,
+        "height": 102,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "sh-fn-frame",
+        "name": "函数调用压入栈帧 (Frame)",
+        "subtitle": "局部变量与堆指针一同入栈执行",
+        "shape": "diamond",
+        "role": "compute",
+        "x": -1230,
+        "y": 260,
+        "width": 104,
+        "height": 104,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "sh-stack-pop-sink",
+        "name": "函数结束：顶部 LIFO 弹栈 (Pop)",
+        "subtitle": "反序移出栈上值与 ptr · 速度极快",
+        "shape": "square",
+        "role": "sink",
+        "x": -1540,
+        "y": 620,
+        "width": 86,
+        "height": 86,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "sh-heap-persist-sink",
+        "name": "堆块常驻待清理 (需所有权)",
+        "subtitle": "弹栈不自动清堆 · 交由右图所有权管",
+        "shape": "square",
+        "role": "sink",
+        "x": -920,
+        "y": 620,
+        "width": 86,
+        "height": 86,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "own-copy-source",
+        "name": "栈标量变量 (Copy)",
+        "subtitle": "Stack 4B · 独立按值拷贝不涉及堆",
+        "shape": "circle",
+        "role": "source",
+        "x": 900,
+        "y": -720,
+        "width": 86,
+        "height": 86,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "own-s1-source",
+        "name": "String 所有者 s1",
+        "subtitle": "持有 24B 句柄 + 唯一堆释放责任",
+        "shape": "circle",
+        "role": "source",
+        "x": 1480,
+        "y": -720,
+        "width": 86,
+        "height": 86,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "own-active-scope",
+        "name": "所有权与借用检查器",
+        "subtitle": "实时追踪哪段代码正在使用堆区",
+        "shape": "diamond",
+        "role": "compute",
+        "x": 1190,
+        "y": -440,
+        "width": 104,
+        "height": 104,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "own-borrow-view",
+        "name": "只读借用视图 (&s1)",
+        "subtitle": "Borrow · 只借读取权不转移释放权",
+        "shape": "diamond",
+        "role": "compute",
+        "x": 860,
+        "y": -100,
+        "width": 102,
+        "height": 102,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "own-after-move",
+        "name": "Move 后继读取拦截",
+        "subtitle": "s1 已被编译期拦截失效 · 仅放行 Copy",
+        "shape": "diamond",
+        "role": "compute",
+        "x": 1190,
+        "y": -100,
+        "width": 102,
+        "height": 102,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "own-s2-owner",
+        "name": "新所有者 s2 (Zero-Copy Move)",
+        "subtitle": "仅移交 24B 句柄 · 绝不重复拷贝堆块",
+        "shape": "diamond",
+        "role": "compute",
+        "x": 1500,
+        "y": 220,
+        "width": 104,
+        "height": 104,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "own-stack-pop-sink",
+        "name": "失效句柄与引用退栈回收",
+        "subtitle": "Copy / &str 退栈 · 绝不触碰堆内存",
+        "shape": "square",
+        "role": "sink",
+        "x": 1020,
+        "y": 620,
+        "width": 86,
+        "height": 86,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "own-heap-free-sink",
+        "name": "Heap Free 唯一清理点",
+        "subtitle": "仅 s2 触发 Dealloc · 杜绝 Double Free",
+        "shape": "square",
+        "role": "sink",
+        "x": 1500,
+        "y": 620,
+        "width": 86,
+        "height": 86,
+        "labelSide": "right",
+        "barSide": "right"
+      }
+    ],
+    "edges": [
+      {
+        "id": "sh-e-push-read",
+        "sourceId": "sh-stack-push-src",
+        "targetId": "sh-stack-read",
+        "isFeedback": false,
+        "label": "1→2 · 栈顶写入后按偏移直接读取"
+      },
+      {
+        "id": "sh-e-alloc-ptr",
+        "sourceId": "sh-heap-alloc-src",
+        "targetId": "sh-ptr-to-stack",
+        "isFeedback": false,
+        "label": "1 · 分配找空位后将指针写回栈顶"
+      },
+      {
+        "id": "sh-e-ptr-read",
+        "sourceId": "sh-ptr-to-stack",
+        "targetId": "sh-heap-read",
+        "isFeedback": false,
+        "label": "2 · 先访栈 ptr 再跳往堆地址读数据"
+      },
+      {
+        "id": "sh-e-stack-frame",
+        "sourceId": "sh-stack-read",
+        "targetId": "sh-fn-frame",
+        "isFeedback": false,
+        "label": "局部变量入函数栈帧"
+      },
+      {
+        "id": "sh-e-heap-frame",
+        "sourceId": "sh-heap-read",
+        "targetId": "sh-fn-frame",
+        "isFeedback": false,
+        "label": "堆指针句柄压入函数栈帧"
+      },
+      {
+        "id": "sh-e-frame-pop",
+        "sourceId": "sh-fn-frame",
+        "targetId": "sh-stack-pop-sink",
+        "isFeedback": false,
+        "blockedSegmentIds": [
+          "seg-sh-heapdata",
+          "seg-sh-allocmeta"
+        ],
+        "label": "3 · 返回时按 LIFO 顶部弹栈 (只清栈)"
+      },
+      {
+        "id": "sh-e-frame-heap",
+        "sourceId": "sh-fn-frame",
+        "targetId": "sh-heap-persist-sink",
+        "isFeedback": false,
+        "blockedSegmentIds": [
+          "seg-sh-fixed",
+          "seg-sh-lifo",
+          "seg-sh-ptr",
+          "seg-sh-fastread",
+          "seg-sh-hopread"
+        ],
+        "label": "3 · 堆块未随弹栈释放 → 交右图所有权"
+      },
+      {
+        "id": "own-e-copy-scope",
+        "sourceId": "own-copy-source",
+        "targetId": "own-active-scope",
+        "isFeedback": false,
+        "label": "栈 Copy 直接按值入帧"
+      },
+      {
+        "id": "own-e-s1-scope",
+        "sourceId": "own-s1-source",
+        "targetId": "own-active-scope",
+        "isFeedback": false,
+        "label": "登记 s1 为堆数据所有者"
+      },
+      {
+        "id": "own-e-scope-borrow",
+        "sourceId": "own-active-scope",
+        "targetId": "own-borrow-view",
+        "isFeedback": false,
+        "blockedSegmentIds": [
+          "seg-own-copy"
+        ],
+        "label": "Borrow：出借只读视图 (不转移权)"
+      },
+      {
+        "id": "own-e-scope-after",
+        "sourceId": "own-active-scope",
+        "targetId": "own-after-move",
+        "isFeedback": false,
+        "blockedSegmentIds": [
+          "seg-own-s1",
+          "seg-own-heap"
+        ],
+        "label": "Move 拦截：s1 已失效 · 仅放行 Copy"
+      },
+      {
+        "id": "own-e-scope-s2",
+        "sourceId": "own-active-scope",
+        "targetId": "own-s2-owner",
+        "isFeedback": false,
+        "blockedSegmentIds": [
+          "seg-own-copy"
+        ],
+        "label": "Move：浅移交 24B 句柄 · 零堆重复"
+      },
+      {
+        "id": "own-e-borrow-pop",
+        "sourceId": "own-borrow-view",
+        "targetId": "own-stack-pop-sink",
+        "isFeedback": false,
+        "blockedSegmentIds": [
+          "seg-own-s1",
+          "seg-own-heap"
+        ],
+        "label": "&str 引用退栈 (不触发堆释放)"
+      },
+      {
+        "id": "own-e-after-pop",
+        "sourceId": "own-after-move",
+        "targetId": "own-stack-pop-sink",
+        "isFeedback": false,
+        "label": "Copy 标量退出弹栈"
+      },
+      {
+        "id": "own-e-s2-free",
+        "sourceId": "own-s2-owner",
+        "targetId": "own-heap-free-sink",
+        "isFeedback": false,
+        "label": "唯一所有者退出 → 清理堆空间"
+      },
+      {
+        "id": "own-fb-borrow-return",
+        "sourceId": "own-borrow-view",
+        "targetId": "own-active-scope",
+        "isFeedback": true,
+        "label": "生命周期 'a 结束归还读权限"
+      },
+      {
+        "id": "own-fb-drop-reclaim",
+        "sourceId": "own-s2-owner",
+        "targetId": "own-s1-source",
+        "isFeedback": true,
+        "label": "Drop::drop() 回收堆区并核销状态"
+      }
+    ],
+    "segments": [
+      {
+        "id": "seg-sh-fixed",
+        "originNodeId": "sh-stack-push-src",
+        "name": "栈固定大小标量",
+        "shortLabel": "FIXED",
+        "fieldKey": "stack_fixed",
+        "fieldType": "KnownSize (16B)",
+        "length": 16,
+        "fillColor": "#0284c7",
+        "borderColor": "#0369a1"
+      },
+      {
+        "id": "seg-sh-lifo",
+        "originNodeId": "sh-stack-push-src",
+        "name": "LIFO 后进先出顺序",
+        "shortLabel": "LIFO",
+        "fieldKey": "lifo_order",
+        "fieldType": "Push/Pop (8B)",
+        "length": 8,
+        "fillColor": "#0ea5e9",
+        "borderColor": "#0369a1"
+      },
+      {
+        "id": "seg-sh-heapdata",
+        "originNodeId": "sh-heap-alloc-src",
+        "name": "堆上动态可变数据",
+        "shortLabel": "HEAP",
+        "fieldKey": "heap_buf",
+        "fieldType": "[u8; N] (Heap)",
+        "length": 96,
+        "fillColor": "#ea580c",
+        "borderColor": "#9a3412"
+      },
+      {
+        "id": "seg-sh-allocmeta",
+        "originNodeId": "sh-heap-alloc-src",
+        "name": "分配器寻址与记账开销",
+        "shortLabel": "ALLOC",
+        "fieldKey": "alloc_book",
+        "fieldType": "Allocator (16B)",
+        "length": 16,
+        "fillColor": "#f97316",
+        "borderColor": "#c2410c"
+      },
+      {
+        "id": "seg-sh-ptr",
+        "originNodeId": "sh-ptr-to-stack",
+        "name": "存回栈顶的堆指针句柄",
+        "shortLabel": "PTR",
+        "fieldKey": "stack_ptr",
+        "fieldType": "*mut u8 (24B)",
+        "length": 24,
+        "fillColor": "#7c3aed",
+        "borderColor": "#5b21b6"
+      },
+      {
+        "id": "seg-sh-fastread",
+        "originNodeId": "sh-stack-read",
+        "name": "CPU 栈相邻直取带宽",
+        "shortLabel": "NEAR",
+        "fieldKey": "cache_local",
+        "fieldType": "DirectRead (12B)",
+        "length": 12,
+        "fillColor": "#06b6d4",
+        "borderColor": "#0e7490"
+      },
+      {
+        "id": "seg-sh-hopread",
+        "originNodeId": "sh-heap-read",
+        "name": "指针二次跳转访存",
+        "shortLabel": "DEREF",
+        "fieldKey": "ptr_jump",
+        "fieldType": "PtrHop (20B)",
+        "length": 20,
+        "fillColor": "#d97706",
+        "borderColor": "#92400e"
+      },
+      {
+        "id": "seg-own-copy",
+        "originNodeId": "own-copy-source",
+        "name": "栈 Copy 标量副本",
+        "shortLabel": "COPY",
+        "fieldKey": "count",
+        "fieldType": "i32 (Copy)",
+        "length": 4,
+        "fillColor": "#10b981",
+        "borderColor": "#047857"
+      },
+      {
+        "id": "seg-own-s1",
+        "originNodeId": "own-s1-source",
+        "name": "String 24B 胖指针句柄",
+        "shortLabel": "HANDLE",
+        "fieldKey": "s1.fat_ptr",
+        "fieldType": "ptr+len+cap",
+        "length": 24,
+        "fillColor": "#4f46e5",
+        "borderColor": "#3730a3"
+      },
+      {
+        "id": "seg-own-heap",
+        "originNodeId": "own-s1-source",
+        "name": "被追踪堆缓冲区",
+        "shortLabel": "OWNHEAP",
+        "fieldKey": "owned_heap",
+        "fieldType": "[u8; 128] (Heap)",
+        "length": 128,
+        "fillColor": "#dc2626",
+        "borderColor": "#991b1b"
+      },
+      {
+        "id": "seg-own-ref",
+        "originNodeId": "own-borrow-view",
+        "name": "只读借用切片 (&str)",
+        "shortLabel": "REF",
+        "fieldKey": "borrow_ref",
+        "fieldType": "&str (16B)",
+        "length": 16,
+        "fillColor": "#16a34a",
+        "borderColor": "#166534"
+      },
+      {
+        "id": "seg-own-drop",
+        "originNodeId": "own-s2-owner",
+        "name": "唯一 Drop 释放令牌",
+        "shortLabel": "DROP",
+        "fieldKey": "drop_guard",
+        "fieldType": "DropToken (8B)",
+        "length": 8,
+        "fillColor": "#e11d48",
+        "borderColor": "#9f1239"
+      }
+    ],
+    "groups": [
+      {
+        "id": "rust-dom-stack-heap",
+        "title": "图一 · 栈 (Stack) 与堆 (Heap) 存取机制（三阶段对照）",
+        "nodeIds": [],
+        "parentGroupId": null,
+        "padding": 36,
+        "collapsed": false
+      },
+      {
+        "id": "rust-sh-stage1",
+        "title": "阶段 1 · 存入与分配（入栈 O(1) 已知大小 vs 堆分配找空位返指针）",
+        "nodeIds": [
+          "sh-stack-push-src",
+          "sh-heap-alloc-src",
+          "sh-ptr-to-stack"
+        ],
+        "parentGroupId": "rust-dom-stack-heap",
+        "padding": 28,
+        "collapsed": false
+      },
+      {
+        "id": "rust-sh-stage2",
+        "title": "阶段 2 · 读取与访存（栈连续偏移直读 vs 经栈 ptr 二次跳转读堆）",
+        "nodeIds": [
+          "sh-stack-read",
+          "sh-heap-read"
+        ],
+        "parentGroupId": "rust-dom-stack-heap",
+        "padding": 28,
+        "collapsed": false
+      },
+      {
+        "id": "rust-sh-stage3",
+        "title": "阶段 3 · 函数调用与弹栈（参数/ptr 入栈 → 退出按 LIFO 反序出栈）",
+        "nodeIds": [
+          "sh-fn-frame",
+          "sh-stack-pop-sink",
+          "sh-heap-persist-sink"
+        ],
+        "parentGroupId": "rust-dom-stack-heap",
+        "padding": 28,
+        "collapsed": false
+      },
+      {
+        "id": "rust-dom-ownership",
+        "title": "图二 · Rust 所有权系统（追踪堆使用者 · 减少重复 · 唯一清理）",
+        "nodeIds": [],
+        "parentGroupId": null,
+        "padding": 36,
+        "collapsed": false
+      },
+      {
+        "id": "rust-own-stage-track",
+        "title": "1 · 追踪哪段代码正在使用堆上哪些数据",
+        "nodeIds": [
+          "own-copy-source",
+          "own-s1-source",
+          "own-active-scope"
+        ],
+        "parentGroupId": "rust-dom-ownership",
+        "padding": 28,
+        "collapsed": false
+      },
+      {
+        "id": "rust-own-stage-move",
+        "title": "2 · Borrow 只读借用归还 & Move 零重复移交所有权",
+        "nodeIds": [
+          "own-borrow-view",
+          "own-after-move",
+          "own-s2-owner"
+        ],
+        "parentGroupId": "rust-dom-ownership",
+        "padding": 28,
+        "collapsed": false
+      },
+      {
+        "id": "rust-own-stage-drop",
+        "title": "3 · 清理不再使用的堆数据（杜绝空间耗尽与 Double Free）",
+        "nodeIds": [
+          "own-stack-pop-sink",
+          "own-heap-free-sink"
+        ],
+        "parentGroupId": "rust-dom-ownership",
+        "padding": 28,
+        "collapsed": false
+      }
+    ],
+    "stories": [
+      {
+        "id": "rust-story-1-alloc",
+        "title": "阶段 1 · 入栈写入 vs 堆分配返回指针",
+        "narrative": "左侧固定已知大小数据以 O(1) 速度直接压入栈顶（Push）；右侧大小未知/可变数据需由堆分配器寻找足够空位并记账，随后把固定大小的 ptr/len/cap 指针句柄写回栈顶（类比餐馆员工领位并记住桌号）。",
+        "focusNodeIds": [
+          "sh-stack-push-src",
+          "sh-heap-alloc-src",
+          "sh-ptr-to-stack"
+        ],
+        "focusEdgeIds": [
+          "sh-e-alloc-ptr"
+        ],
+        "accentColor": "#0284c7",
+        "cameraZoom": 0.96
+      },
+      {
+        "id": "rust-story-2-read",
+        "title": "阶段 2 · CPU 栈邻近直读 vs 指针跳转读堆",
+        "narrative": "栈上数据彼此紧邻，处理器按偏移直接读取，缓存命中极高；堆上数据分散在不同位置，CPU 必须先读取栈上的 ptr，再二次跳转至堆地址获取实际字节（类比服务员跨桌来回点菜）。",
+        "focusNodeIds": [
+          "sh-stack-read",
+          "sh-ptr-to-stack",
+          "sh-heap-read"
+        ],
+        "focusEdgeIds": [
+          "sh-e-push-read",
+          "sh-e-ptr-read"
+        ],
+        "accentColor": "#d97706",
+        "cameraZoom": 0.96
+      },
+      {
+        "id": "rust-story-3-pop",
+        "title": "阶段 3 · 函数入帧与退出 LIFO 弹栈",
+        "narrative": "函数调用时，局部标量与堆指针句柄一起压入函数栈帧；函数返回时严格按后进先出（LIFO）从栈顶反序弹出。栈空间随弹栈瞬间清理，但堆块本身并未被弹栈释放——这正是右图所有权要解决的核心问题。",
+        "focusNodeIds": [
+          "sh-fn-frame",
+          "sh-stack-pop-sink",
+          "sh-heap-persist-sink"
+        ],
+        "focusEdgeIds": [
+          "sh-e-stack-frame",
+          "sh-e-heap-frame",
+          "sh-e-frame-pop",
+          "sh-e-frame-heap"
+        ],
+        "accentColor": "#7c3aed",
+        "cameraZoom": 0.92
+      },
+      {
+        "id": "rust-story-4-borrow",
+        "title": "右图 1 · 追踪堆使用者与 Borrow 只读借用归还",
+        "narrative": "转向右侧 Rust 所有权图：所有权与借用检查器精确登记 String 所有者 s1。当仅需读取时，系统出借只读引用视图 &s1（Borrow），并在生命周期 'a 结束时通过虚线安全归还权限，不转移堆释放权。",
+        "focusNodeIds": [
+          "own-copy-source",
+          "own-s1-source",
+          "own-active-scope",
+          "own-borrow-view"
+        ],
+        "focusEdgeIds": [
+          "own-e-s1-scope",
+          "own-e-scope-borrow",
+          "own-fb-borrow-return"
+        ],
+        "accentColor": "#16a34a",
+        "cameraZoom": 0.92
+      },
+      {
+        "id": "rust-story-5-move",
+        "title": "右图 2 · Zero-Copy Move 移交与编译期拦截",
+        "narrative": "赋值转移给 s2 时，Rust 仅在栈上浅移交 24B 胖指针句柄给 s2（零堆内存重复拷贝）；同时连线上的 blockedSegmentIds 直观展示了编译器对原 s1 句柄的读取拦截，仅栈 Copy 标量可独立通过。",
+        "focusNodeIds": [
+          "own-active-scope",
+          "own-after-move",
+          "own-s2-owner"
+        ],
+        "focusEdgeIds": [
+          "own-e-scope-after",
+          "own-e-scope-s2"
+        ],
+        "accentColor": "#4f46e5",
+        "cameraZoom": 0.94
+      },
+      {
+        "id": "rust-story-6-drop",
+        "title": "右图 3 · 唯一所有者退出触发 Heap Free & Drop",
+        "narrative": "当作用域退出时，&str 借用视图与失效句柄仅从栈上安全弹出，绝不触碰堆内存；只有唯一持有 Drop 令牌的当前所有者 s2 才会触发底层 Heap Free 并经虚线反馈核销状态，彻底杜绝内存泄漏与 Double Free。",
+        "focusNodeIds": [
+          "own-s2-owner",
+          "own-stack-pop-sink",
+          "own-heap-free-sink",
+          "own-s1-source"
+        ],
+        "focusEdgeIds": [
+          "own-e-borrow-pop",
+          "own-e-after-pop",
+          "own-e-s2-free",
+          "own-fb-drop-reclaim"
+        ],
+        "accentColor": "#e11d48",
+        "cameraZoom": 0.9
+      }
+    ]
+  },
+  "expectedReport": {
+    "allPassed": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "diagnosticCodes": [],
+    "checkIdsPassed": [
+      "inv-structural-ids",
+      "inv-color-unique",
+      "inv-forward-dag",
+      "inv-sink-zero",
+      "inv-filter-routing",
+      "inv-conservation",
+      "inv-termination",
+      "inv-visual-homomorphism",
+      "inv-domain-hierarchy",
+      "inv-abstract-homomorphism"
+    ],
+    "checkIdsFailed": [],
+    "nodeCount": 16,
+    "edgeCount": 17,
+    "segmentCount": 12
+  },
+  "expectedSceneMetrics": {
+    "bezier": {
+      "nodeCount": 16,
+      "edgeCount": 17,
+      "segmentCount": 12,
+      "crossingPairCount": 0,
+      "labelOverlapCount": 0,
+      "width": 5027,
+      "height": 1892
+    },
+    "orthogonal": {
+      "nodeCount": 16,
+      "edgeCount": 17,
+      "segmentCount": 12,
+      "crossingPairCount": 0,
+      "labelOverlapCount": 0,
+      "width": 5027,
+      "height": 1892
+    }
+  }
+}

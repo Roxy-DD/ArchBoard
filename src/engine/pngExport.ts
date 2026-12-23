@@ -1,13 +1,10 @@
-import type {ExportPresentationMode} from '../types/canvas';
 import {
-  buildExportScene,
-  getExportModeSummaryText,
-  prepareSceneSampledEdges,
-  resolveNodeLabelAndStackCoords,
-  resolveSceneEdgeLabels,
   truncateText,
-  type BlueprintVisualExportOptions,
 } from './codeExport';
+import {
+  buildSceneRenderIR,
+  type BlueprintVisualExportOptions,
+} from './sceneIr';
 import {
   C_FRAME_COLOR,
   C_FRAME_THICKNESS,
@@ -32,8 +29,8 @@ export interface PngExportResult {
 
 /**
  * Browser-only offscreen Canvas2D PNG rasterizer (2x–8x).
- * Kept isolated from `codeExport.ts` so pure SVG/TS/Mermaid/Markdown generators
- * stay 100% DOM-free and safe to run inside Node / MCP / API workers.
+ * Consumes the exact same pure-data SceneRenderIR as SVG export so layout,
+ * halo casings, arrowheads, and anti-overlap labels stay 1:1 identical.
  */
 export async function renderBlueprintPngBlob(
   opts: BlueprintVisualExportOptions,
@@ -43,7 +40,8 @@ export async function renderBlueprintPngBlob(
     throw new Error('renderBlueprintPngBlob 仅可在浏览器 Canvas2D 环境中执行');
   }
 
-  const scene = buildExportScene(opts);
+  const ir = buildSceneRenderIR({...opts, animated: false});
+  const scene = ir.bounds;
   const MAX_DIM = 14000;
   const maxSafeScale = Math.min(
     requestedScale,
@@ -62,13 +60,15 @@ export async function renderBlueprintPngBlob(
     throw new Error('无法创建离屏 2D 画布上下文');
   }
 
-  const isDark = opts.themeMode === 'dark';
-  const displayMode: ExportPresentationMode = opts.displayMode ?? 'bars';
+  const isDark = ir.themeMode === 'dark';
+  const bgMode = ir.backgroundMode;
   const col = isDark
     ? {
         bg: '#0b111a',
         gridMinor: '#131e2e',
         gridMajor: '#1d2e45',
+        dotMinor: '#263850',
+        dotMajor: '#385275',
         nodeFill: '#111a27',
         nodeStroke: '#cbd5e1',
         cardBg: '#111a27',
@@ -87,6 +87,8 @@ export async function renderBlueprintPngBlob(
         bg: '#f7f8fa',
         gridMinor: '#e5e9f0',
         gridMajor: '#cbd5e1',
+        dotMinor: '#cbd5e1',
+        dotMajor: '#94a3b8',
         nodeFill: '#ffffff',
         nodeStroke: '#0f172a',
         cardBg: '#ffffff',
@@ -109,157 +111,152 @@ export async function renderBlueprintPngBlob(
   ctx.scale(scale, scale);
   ctx.translate(-scene.minX, -scene.minY);
 
-  // Blueprint Grid
-  ctx.lineWidth = 0.8;
-  ctx.strokeStyle = col.gridMinor;
-  const startMinorX = Math.floor(scene.minX / 24) * 24;
-  const startMinorY = Math.floor(scene.minY / 24) * 24;
-  ctx.beginPath();
-  for (let x = startMinorX; x <= scene.maxX; x += 24) {
-    ctx.moveTo(x, scene.minY);
-    ctx.lineTo(x, scene.maxY);
-  }
-  for (let y = startMinorY; y <= scene.maxY; y += 24) {
-    ctx.moveTo(scene.minX, y);
-    ctx.lineTo(scene.maxX, y);
-  }
-  ctx.stroke();
+  // Blueprint Background Pattern (grid / dots / blank)
+  if (bgMode === 'grid') {
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = col.gridMinor;
+    const startMinorX = Math.floor(scene.minX / 24) * 24;
+    const startMinorY = Math.floor(scene.minY / 24) * 24;
+    ctx.beginPath();
+    for (let x = startMinorX; x <= scene.maxX; x += 24) {
+      ctx.moveTo(x, scene.minY);
+      ctx.lineTo(x, scene.maxY);
+    }
+    for (let y = startMinorY; y <= scene.maxY; y += 24) {
+      ctx.moveTo(scene.minX, y);
+      ctx.lineTo(scene.maxX, y);
+    }
+    ctx.stroke();
 
-  ctx.lineWidth = 1.1;
-  ctx.strokeStyle = col.gridMajor;
-  const startMajorX = Math.floor(scene.minX / 120) * 120;
-  const startMajorY = Math.floor(scene.minY / 120) * 120;
-  ctx.beginPath();
-  for (let x = startMajorX; x <= scene.maxX; x += 120) {
-    ctx.moveTo(x, scene.minY);
-    ctx.lineTo(x, scene.maxY);
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = col.gridMajor;
+    const startMajorX = Math.floor(scene.minX / 120) * 120;
+    const startMajorY = Math.floor(scene.minY / 120) * 120;
+    ctx.beginPath();
+    for (let x = startMajorX; x <= scene.maxX; x += 120) {
+      ctx.moveTo(x, scene.minY);
+      ctx.lineTo(x, scene.maxY);
+    }
+    for (let y = startMajorY; y <= scene.maxY; y += 120) {
+      ctx.moveTo(scene.minX, y);
+      ctx.lineTo(scene.maxX, y);
+    }
+    ctx.stroke();
+  } else if (bgMode === 'dots') {
+    const startMinorX = Math.floor(scene.minX / 24) * 24 + 12;
+    const startMinorY = Math.floor(scene.minY / 24) * 24 + 12;
+    const minorR = 1.15;
+    ctx.fillStyle = col.dotMinor;
+    ctx.beginPath();
+    for (let y = startMinorY; y <= scene.maxY; y += 24) {
+      for (let x = startMinorX; x <= scene.maxX; x += 24) {
+        ctx.moveTo(x + minorR, y);
+        ctx.arc(x, y, minorR, 0, Math.PI * 2);
+      }
+    }
+    ctx.fill();
+
+    const startMajorX = Math.floor(scene.minX / 120) * 120 + 12;
+    const startMajorY = Math.floor(scene.minY / 120) * 120 + 12;
+    const majorR = 1.65;
+    ctx.fillStyle = col.dotMajor;
+    ctx.beginPath();
+    for (let y = startMajorY; y <= scene.maxY; y += 120) {
+      for (let x = startMajorX; x <= scene.maxX; x += 120) {
+        ctx.moveTo(x + majorR, y);
+        ctx.arc(x, y, majorR, 0, Math.PI * 2);
+      }
+    }
+    ctx.fill();
   }
-  for (let y = startMajorY; y <= scene.maxY; y += 120) {
-    ctx.moveTo(scene.minX, y);
-    ctx.lineTo(scene.maxX, y);
-  }
-  ctx.stroke();
 
   // Sheet title block
   ctx.fillStyle = col.textPrimary;
   ctx.font = '700 14px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(opts.projectName, scene.minX + 24, scene.minY + 30);
+  ctx.fillText(ir.sheetHeader.title, scene.minX + 24, scene.minY + 30);
   ctx.fillStyle = col.textMuted;
   ctx.font = '500 11px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText(
-    `${opts.report.nodeCount} NODES · ${opts.report.edgeCount} EDGES · ${opts.report.segmentCount} FIELDS · ${getExportModeSummaryText(displayMode, opts.edgeRoutingMode)} · ${scale}x (${pixelW}×${pixelH}px)`,
+    `${ir.sheetHeader.subtitle} · ${scale}x (${pixelW}×${pixelH}px)`,
     scene.minX + 24,
     scene.minY + 48
   );
 
-  // Groups (outer to inner)
-  if (opts.showGroups !== false && opts.groups.length > 0) {
-    const visibleExpanded = opts.groups
-      .filter((g) => !g.collapsed && scene.groupBounds.has(g.id))
-      .sort(
-        (a, b) =>
-          (scene.groupBounds.get(a.id)?.depth ?? 0) - (scene.groupBounds.get(b.id)?.depth ?? 0)
-      );
-
-    for (const g of visibleExpanded) {
-      const b = scene.groupBounds.get(g.id)!;
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(b.minX, b.minY, b.width, b.height, 10);
-      ctx.fillStyle = col.groupFill;
-      ctx.fill();
-      ctx.setLineDash(b.depth === 0 ? [8, 5] : [4, 4]);
-      ctx.lineWidth = b.depth === 0 ? 1.8 : 1.3;
-      ctx.strokeStyle = col.groupStroke;
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = col.textMuted;
-      ctx.font = '600 11.5px ui-sans-serif, system-ui, sans-serif';
-      ctx.fillText(g.title, b.minX + 12, b.minY + 19);
-      ctx.restore();
-    }
+  // Groups (outer to inner) from IR
+  for (const g of ir.groups) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(g.minX, g.minY, g.width, g.height, 10);
+    ctx.fillStyle = col.groupFill;
+    ctx.fill();
+    ctx.setLineDash(g.dashedPattern === 'major' ? [8, 5] : [4, 4]);
+    ctx.lineWidth = g.strokeWidth;
+    ctx.strokeStyle = col.groupStroke;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = col.textMuted;
+    ctx.font = '600 11.5px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillText(g.title, g.minX + 12, g.minY + 19);
+    ctx.restore();
   }
 
-  // Edges + shared collision-free label resolution (1:1 parity with SVG)
-  const highlightedEdges = opts.highlightedEdgeIds ?? new Set<string>();
-  const highlightedNodes = opts.highlightedNodeIds ?? new Set<string>();
-  const sampledPngEdges = prepareSceneSampledEdges(scene, {
-    highlightedEdgeIds: highlightedEdges,
-    highlightedNodeIds: highlightedNodes,
-    activeAccentColor: opts.activeAccentColor ?? '#2563eb',
-    edgeRoutingMode: opts.edgeRoutingMode,
-    themeMode: opts.themeMode,
-    animated: false,
-  });
-  const resolvedLabels = resolveSceneEdgeLabels(scene, sampledPngEdges);
-
-  for (const entry of sampledPngEdges) {
-    const {e, proj, sampled} = entry;
-    const strokeW = proj.isHighlighted ? 2.6 : e.isAbstractDomainFlow ? 2.2 : 1.75;
+  // Edges + shared collision-free label resolution from IR
+  for (const edgeIr of ir.edges) {
+    const proj = edgeIr.projection;
 
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
     // Halo Casing moat beneath edge
-    ctx.globalAlpha = proj.isDimmed ? 0.55 : 0.96;
+    ctx.globalAlpha = edgeIr.casingOpacity;
     ctx.strokeStyle = col.bg;
-    ctx.lineWidth = strokeW + 3.8;
+    ctx.lineWidth = edgeIr.strokeWidth + 3.8;
     ctx.setLineDash([]);
     ctx.beginPath();
-    sampled.points.forEach((p, idx) => {
+    edgeIr.points.forEach((p, idx) => {
       if (idx === 0) ctx.moveTo(p.x, p.y);
       else ctx.lineTo(p.x, p.y);
     });
     ctx.stroke();
 
-    ctx.globalAlpha = proj.isDimmed ? 0.16 : 0.96;
+    ctx.globalAlpha = edgeIr.opacity;
     ctx.strokeStyle = proj.strokeColor;
-    ctx.lineWidth = strokeW;
+    ctx.lineWidth = edgeIr.strokeWidth;
     if (proj.strokePattern === 'dashed') ctx.setLineDash([7, 5]);
     ctx.beginPath();
-    sampled.points.forEach((p, idx) => {
+    edgeIr.points.forEach((p, idx) => {
       if (idx === 0) ctx.moveTo(p.x, p.y);
       else ctx.lineTo(p.x, p.y);
     });
     ctx.stroke();
     ctx.setLineDash([]);
 
-    if (sampled.points.length >= 2) {
-      const end = sampled.points[sampled.points.length - 1];
-      let prev = sampled.points[sampled.points.length - 2];
-      for (let i = sampled.points.length - 2; i >= 0; i--) {
-        if (Math.hypot(end.x - sampled.points[i].x, end.y - sampled.points[i].y) > 2) {
-          prev = sampled.points[i];
-          break;
-        }
-      }
-      const ang = Math.atan2(end.y - prev.y, end.x - prev.x);
-      const sz = proj.isHighlighted ? 9 : 7;
+    if (edgeIr.arrowhead) {
+      const {tip, leftWing, rightWing} = edgeIr.arrowhead;
       ctx.fillStyle = proj.strokeColor;
       ctx.beginPath();
-      ctx.moveTo(end.x, end.y);
-      ctx.lineTo(end.x - sz * Math.cos(ang - Math.PI / 6), end.y - sz * Math.sin(ang - Math.PI / 6));
-      ctx.lineTo(end.x - sz * Math.cos(ang + Math.PI / 6), end.y - sz * Math.sin(ang + Math.PI / 6));
+      ctx.moveTo(tip.x, tip.y);
+      ctx.lineTo(leftWing.x, leftWing.y);
+      ctx.lineTo(rightWing.x, rightWing.y);
       ctx.closePath();
       ctx.fill();
     }
 
-    const resolvedLbl = resolvedLabels.get(e.id);
-    if (resolvedLbl && !proj.isDimmed) {
+    if (edgeIr.label && !proj.isDimmed) {
       ctx.font = '500 10.5px ui-monospace, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.lineWidth = 3.6;
       ctx.strokeStyle = col.bg;
-      ctx.strokeText(resolvedLbl.text, resolvedLbl.x, resolvedLbl.y + 3.5);
+      ctx.strokeText(edgeIr.label.text, edgeIr.label.x, edgeIr.label.y + 3.5);
       ctx.fillStyle = proj.isFeedback ? col.feedbackText : col.textMuted;
-      ctx.fillText(resolvedLbl.text, resolvedLbl.x, resolvedLbl.y + 3.5);
+      ctx.fillText(edgeIr.label.text, edgeIr.label.x, edgeIr.label.y + 3.5);
     }
     ctx.restore();
   }
 
-  // Collapsed Capsules
-  for (const cg of scene.collapsed.collapsedGroups) {
+  // Collapsed Capsules from IR
+  for (const cg of ir.collapsedCapsules) {
     const x = cg.x - cg.width / 2;
     const y = cg.y - cg.height / 2;
     ctx.save();
@@ -273,21 +270,20 @@ export async function renderBlueprintPngBlob(
     ctx.textAlign = 'center';
     ctx.fillStyle = col.textPrimary;
     ctx.font = '600 12px ui-sans-serif, system-ui, sans-serif';
-    ctx.fillText(`⊞ ${cg.group.title}`, cg.x, cg.y - 6);
+    ctx.fillText(`⊞ ${cg.title}`, cg.x, cg.y - 6);
     ctx.fillStyle = col.textMuted;
     ctx.font = '500 10px ui-monospace, monospace';
     ctx.fillText(`${cg.memberCount} 节点 · ${cg.segmentCount} 字段`, cg.x, cg.y + 14);
     ctx.restore();
   }
 
-  // Nodes + Detailed Proportional Bars + Full Unrolled Tables
-  for (const dn of scene.collapsed.visibleNodes) {
-    const isHi = highlightedNodes.has(dn.id);
-    const isDim = (highlightedEdges.size > 0 || highlightedNodes.size > 0) && !isHi;
+  // Nodes + Detailed Proportional Bars + Full Unrolled Tables from IR
+  for (const dn of ir.nodes) {
+    const isHi = dn.isHighlighted;
     ctx.save();
-    ctx.globalAlpha = isDim ? 0.2 : 1;
+    ctx.globalAlpha = dn.isDimmed ? 0.2 : 1;
     ctx.fillStyle = col.nodeFill;
-    ctx.strokeStyle = isHi ? opts.activeAccentColor ?? '#2563eb' : col.nodeStroke;
+    ctx.strokeStyle = isHi ? ir.activeAccentColor : col.nodeStroke;
     ctx.lineWidth = isHi ? 2.4 : 1.75;
     ctx.beginPath();
     if (dn.shape === 'circle') {
@@ -308,13 +304,13 @@ export async function renderBlueprintPngBlob(
     ctx.fill();
     ctx.stroke();
 
-    const att = scene.attachmentLayouts.get(dn.id);
-    const evalNode = opts.report.nodeEvaluations[dn.id];
-    const upComp = dn.role === 'sink' ? scene.upstreamComputeBySinkId.get(dn.id) : undefined;
-    const upEval = upComp ? opts.report.nodeEvaluations[upComp.id] : undefined;
+    const att = dn.attachment;
+    const evalNode = dn.evaluation;
+    const upComp = dn.upstreamCompute;
+    const upEval = dn.upstreamEvaluation;
+    const coords = dn.labelCoords;
 
-    if (att) {
-      const coords = resolveNodeLabelAndStackCoords(dn, att);
+    if (att && coords) {
       if (!att.isVerticalLabel) {
         ctx.strokeStyle = col.tickLine;
         ctx.lineWidth = 1.2;
@@ -325,7 +321,7 @@ export async function renderBlueprintPngBlob(
       }
       ctx.textAlign =
         coords.labelAnchor === 'end' ? 'right' : coords.labelAnchor === 'middle' ? 'center' : 'left';
-      ctx.fillStyle = isHi ? opts.activeAccentColor ?? '#2563eb' : col.textPrimary;
+      ctx.fillStyle = isHi ? ir.activeAccentColor : col.textPrimary;
       ctx.font = '600 13.5px ui-monospace, Menlo, monospace';
       ctx.fillText(dn.name, coords.labelX, coords.labelY);
 

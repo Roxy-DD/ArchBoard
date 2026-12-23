@@ -1,0 +1,629 @@
+{
+  "schema": "archboard/golden-v1",
+  "templateId": "c4-ecommerce-faulty",
+  "document": {
+    "schema": "archboard/v2",
+    "projectName": "c4-ecommerce-faulty.arch.json",
+    "nodes": [
+      {
+        "id": "c4-web",
+        "name": "Web商城端",
+        "subtitle": "C4-L1 用户入口",
+        "shape": "circle",
+        "role": "source",
+        "x": -480,
+        "y": -360,
+        "width": 84,
+        "height": 84,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "c4-app",
+        "name": "移动端App",
+        "subtitle": "C4-L1 端侧入口",
+        "shape": "circle",
+        "role": "source",
+        "x": -110,
+        "y": -360,
+        "width": 84,
+        "height": 84,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "c4-psp",
+        "name": "支付渠道回调",
+        "subtitle": "C4-L1 外部网关",
+        "shape": "circle",
+        "role": "source",
+        "x": 270,
+        "y": -360,
+        "width": 84,
+        "height": 84,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-rule",
+        "name": "风控规则中心",
+        "subtitle": "C4-L1 策略配置",
+        "shape": "circle",
+        "role": "source",
+        "x": 650,
+        "y": -360,
+        "width": 84,
+        "height": 84,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-gw",
+        "name": "API网关",
+        "subtitle": "C4-L2 Envoy接入",
+        "shape": "diamond",
+        "role": "compute",
+        "x": -290,
+        "y": -110,
+        "width": 102,
+        "height": 102,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-auth",
+        "name": "鉴权中心",
+        "subtitle": "C4-L2 OAuth/RBAC",
+        "shape": "diamond",
+        "role": "compute",
+        "x": 100,
+        "y": 40,
+        "width": 102,
+        "height": 102,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-order",
+        "name": "订单核心域",
+        "subtitle": "C4-L2 Order Svc",
+        "shape": "diamond",
+        "role": "compute",
+        "x": -180,
+        "y": 220,
+        "width": 104,
+        "height": 104,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-inv",
+        "name": "库存预占服务",
+        "subtitle": "C4-L2 Stock Lock",
+        "shape": "diamond",
+        "role": "compute",
+        "x": -360,
+        "y": 410,
+        "width": 102,
+        "height": 102,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-pay",
+        "name": "清结算编排",
+        "subtitle": "C4-L2 Payment Svc",
+        "shape": "diamond",
+        "role": "compute",
+        "x": 270,
+        "y": 410,
+        "width": 102,
+        "height": 102,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-fraud",
+        "name": "反欺诈引擎",
+        "subtitle": "C4-L3 Risk Engine",
+        "shape": "diamond",
+        "role": "compute",
+        "x": -760,
+        "y": 220,
+        "width": 102,
+        "height": 102,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "c4-orphan",
+        "name": "灰度实验节点",
+        "subtitle": "C4-L3 影子风控服务",
+        "shape": "diamond",
+        "role": "compute",
+        "x": 680,
+        "y": -110,
+        "width": 92,
+        "height": 92,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-mq",
+        "name": "Kafka总线",
+        "subtitle": "C4-L2 Event Bus",
+        "shape": "diamond",
+        "role": "compute",
+        "x": -180,
+        "y": 640,
+        "width": 102,
+        "height": 102,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-recon",
+        "name": "对账旁路聚合",
+        "subtitle": "C4-L3 财务对账聚合",
+        "shape": "diamond",
+        "role": "compute",
+        "x": -180,
+        "y": 1200,
+        "width": 98,
+        "height": 98,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-pg",
+        "name": "订单主库PG",
+        "subtitle": "C4-L3 OLTP 存储",
+        "shape": "square",
+        "role": "sink",
+        "x": 160,
+        "y": 840,
+        "width": 82,
+        "height": 82,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-ck",
+        "name": "审计数仓CK",
+        "subtitle": "C4-L3 OLAP 归档",
+        "shape": "square",
+        "role": "sink",
+        "x": 160,
+        "y": 1020,
+        "width": 82,
+        "height": 82,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "c4-notify",
+        "name": "消息触达终端",
+        "subtitle": "C4-L3 Push/SMS",
+        "shape": "square",
+        "role": "sink",
+        "x": -260,
+        "y": 840,
+        "width": 82,
+        "height": 82,
+        "labelSide": "left",
+        "barSide": "left"
+      }
+    ],
+    "edges": [
+      {
+        "id": "c4-e-web-gw",
+        "sourceId": "c4-web",
+        "targetId": "c4-gw",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-app-gw",
+        "sourceId": "c4-app",
+        "targetId": "c4-gw",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-gw-auth",
+        "sourceId": "c4-gw",
+        "targetId": "c4-auth",
+        "isFeedback": false,
+        "blockedSegmentIds": [
+          "c4-seg-cart"
+        ],
+        "label": "鉴权切片"
+      },
+      {
+        "id": "c4-e-gw-order",
+        "sourceId": "c4-gw",
+        "targetId": "c4-order",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-auth-order",
+        "sourceId": "c4-auth",
+        "targetId": "c4-order",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-gw-fraud",
+        "sourceId": "c4-gw",
+        "targetId": "c4-fraud",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-order-inv",
+        "sourceId": "c4-order",
+        "targetId": "c4-inv",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-order-pay",
+        "sourceId": "c4-order",
+        "targetId": "c4-pay",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-order-pg",
+        "sourceId": "c4-order",
+        "targetId": "c4-pg",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-psp-pay",
+        "sourceId": "c4-psp",
+        "targetId": "c4-pay",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-pay-mq",
+        "sourceId": "c4-pay",
+        "targetId": "c4-mq",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-inv-mq",
+        "sourceId": "c4-inv",
+        "targetId": "c4-mq",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-fraud-mq",
+        "sourceId": "c4-fraud",
+        "targetId": "c4-mq",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-mq-ck",
+        "sourceId": "c4-mq",
+        "targetId": "c4-ck",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-mq-notify",
+        "sourceId": "c4-mq",
+        "targetId": "c4-notify",
+        "isFeedback": false
+      },
+      {
+        "id": "c4-e-mq-recon",
+        "sourceId": "c4-mq",
+        "targetId": "c4-recon",
+        "isFeedback": false,
+        "label": "旁路消费"
+      },
+      {
+        "id": "c4-fb-pay-order",
+        "sourceId": "c4-pay",
+        "targetId": "c4-order",
+        "isFeedback": true,
+        "label": "支付异步状态回调"
+      },
+      {
+        "id": "c4-fb-fraud-gw",
+        "sourceId": "c4-fraud",
+        "targetId": "c4-gw",
+        "isFeedback": true,
+        "label": "实时风控熔断反馈"
+      },
+      {
+        "id": "c4-err-inv-order",
+        "sourceId": "c4-inv",
+        "targetId": "c4-order",
+        "isFeedback": false,
+        "label": "库存扣减回写"
+      },
+      {
+        "id": "c4-err-pg-ck",
+        "sourceId": "c4-pg",
+        "targetId": "c4-ck",
+        "isFeedback": false,
+        "label": "主库直连归档"
+      },
+      {
+        "id": "c4-err-rule-fraud",
+        "sourceId": "c4-rule",
+        "targetId": "c4-fraud",
+        "isFeedback": false,
+        "blockedSegmentIds": [
+          "c4-seg-policy"
+        ],
+        "label": "策略路由过滤"
+      }
+    ],
+    "segments": [
+      {
+        "id": "c4-seg-cart",
+        "originNodeId": "c4-web",
+        "name": "购物车下单载荷",
+        "shortLabel": "CART",
+        "fieldKey": "cart_intent",
+        "fieldType": "OrderPayload",
+        "length": 112,
+        "fillColor": "#7c3aed",
+        "borderColor": "#5b21b6"
+      },
+      {
+        "id": "c4-seg-jwt",
+        "originNodeId": "c4-web",
+        "name": "会话令牌JWT",
+        "shortLabel": "JWT",
+        "fieldKey": "session_jwt",
+        "fieldType": "BearerToken",
+        "length": 84,
+        "fillColor": "#2563eb",
+        "borderColor": "#1e40af"
+      },
+      {
+        "id": "c4-seg-fp",
+        "originNodeId": "c4-app",
+        "name": "设备指纹特征",
+        "shortLabel": "DFP",
+        "fieldKey": "device_fp",
+        "fieldType": "DeviceHash",
+        "length": 92,
+        "fillColor": "#0284c7",
+        "borderColor": "#0369a1"
+      },
+      {
+        "id": "c4-seg-psp",
+        "originNodeId": "c4-psp",
+        "name": "渠道清分回执",
+        "shortLabel": "PSP",
+        "fieldKey": "psp_receipt",
+        "fieldType": "WebhookSig",
+        "length": 100,
+        "fillColor": "#0d9488",
+        "borderColor": "#115e59"
+      },
+      {
+        "id": "c4-seg-policy",
+        "originNodeId": "c4-rule",
+        "name": "风控策略阈值",
+        "shortLabel": "RULE",
+        "fieldKey": "risk_policy",
+        "fieldType": "PolicySet",
+        "length": 88,
+        "fillColor": "#d97706",
+        "borderColor": "#b45309"
+      },
+      {
+        "id": "c4-seg-trace",
+        "originNodeId": "c4-gw",
+        "name": "链路追踪Span",
+        "shortLabel": "SPAN",
+        "fieldKey": "trace_span_id",
+        "fieldType": "TraceMeta",
+        "length": 44,
+        "fillColor": "#4f46e5",
+        "borderColor": "#3730a3"
+      },
+      {
+        "id": "c4-seg-rbac",
+        "originNodeId": "c4-auth",
+        "name": "RBAC权限声明",
+        "shortLabel": "RBAC",
+        "fieldKey": "rbac_claims",
+        "fieldType": "ClaimsSet",
+        "length": 48,
+        "fillColor": "#059669",
+        "borderColor": "#047857"
+      },
+      {
+        "id": "c4-seg-order",
+        "originNodeId": "c4-order",
+        "name": "订单聚合快照",
+        "shortLabel": "ORD",
+        "fieldKey": "order_snapshot",
+        "fieldType": "Aggregate",
+        "length": 52,
+        "fillColor": "#9e3b2b",
+        "borderColor": "#6e2418"
+      },
+      {
+        "id": "c4-seg-stock",
+        "originNodeId": "c4-inv",
+        "name": "库存锁TTL凭证",
+        "shortLabel": "LOCK",
+        "fieldKey": "stock_lock_ttl",
+        "fieldType": "LeaseToken",
+        "length": 44,
+        "fillColor": "#db2777",
+        "borderColor": "#9d174d"
+      },
+      {
+        "id": "c4-seg-ledger",
+        "originNodeId": "c4-pay",
+        "name": "清结算账务流水",
+        "shortLabel": "TX",
+        "fieldKey": "ledger_tx_id",
+        "fieldType": "LedgerEntry",
+        "length": 48,
+        "fillColor": "#0891b2",
+        "borderColor": "#155e75"
+      },
+      {
+        "id": "c4-seg-risk",
+        "originNodeId": "c4-fraud",
+        "name": "反欺诈风险评分",
+        "shortLabel": "RISK",
+        "fieldKey": "risk_score",
+        "fieldType": "FloatScore",
+        "length": 44,
+        "fillColor": "#e11d48",
+        "borderColor": "#9f1239"
+      },
+      {
+        "id": "c4-seg-evt",
+        "originNodeId": "c4-mq",
+        "name": "Kafka偏移量",
+        "shortLabel": "OFF",
+        "fieldKey": "evt_offset",
+        "fieldType": "KafkaOffset",
+        "length": 40,
+        "fillColor": "#64748b",
+        "borderColor": "#334155"
+      },
+      {
+        "id": "c4-seg-recon",
+        "originNodeId": "c4-recon",
+        "name": "对账差异结果",
+        "shortLabel": "DIFF",
+        "fieldKey": "recon_diff",
+        "fieldType": "ReconReport",
+        "length": 44,
+        "fillColor": "#f97316",
+        "borderColor": "#c2410c"
+      },
+      {
+        "id": "c4-seg-orphan",
+        "originNodeId": "c4-orphan",
+        "name": "实验遥测指标",
+        "shortLabel": "EXP",
+        "fieldKey": "exp_metric",
+        "fieldType": "Gauge",
+        "length": 44,
+        "fillColor": "#6366f1",
+        "borderColor": "#4338ca"
+      }
+    ],
+    "groups": [
+      {
+        "id": "c4-grp-edge",
+        "title": "C4-1 · 接入层与身份鉴权域 (Edge & Auth)",
+        "nodeIds": [
+          "c4-web",
+          "c4-app",
+          "c4-gw",
+          "c4-auth"
+        ],
+        "padding": 32,
+        "collapsed": false
+      },
+      {
+        "id": "c4-grp-commerce",
+        "title": "C4-2 · 核心交易与清结算域 (Core Commerce)",
+        "nodeIds": [
+          "c4-psp",
+          "c4-order",
+          "c4-inv",
+          "c4-pay"
+        ],
+        "padding": 32,
+        "collapsed": false
+      },
+      {
+        "id": "c4-grp-risk",
+        "title": "C4-3 · 风控规则与实时反欺诈域 (Risk Control)",
+        "nodeIds": [
+          "c4-rule",
+          "c4-fraud"
+        ],
+        "padding": 32,
+        "collapsed": false
+      },
+      {
+        "id": "c4-grp-storage",
+        "title": "C4-4 · 消息总线与存储终端域 (Storage & Sinks)",
+        "nodeIds": [
+          "c4-mq",
+          "c4-pg",
+          "c4-ck",
+          "c4-notify"
+        ],
+        "padding": 32,
+        "collapsed": false
+      }
+    ]
+  },
+  "expectedReport": {
+    "allPassed": false,
+    "errorCount": 3,
+    "warningCount": 19,
+    "diagnosticCodes": [
+      "ERR_FORWARD_CYCLE",
+      "ERR_SINK_EMITS_FORWARD",
+      "ERR_FILTER_EMPTY_PAYLOAD",
+      "WARN_ORPHAN_NODE",
+      "WARN_DEAD_END_NODE",
+      "WARN_UNCONSUMED_SEGMENT",
+      "WARN_GROUP_SIBLING_OVERLAP",
+      "WARN_GROUP_SIBLING_OVERLAP",
+      "WARN_GROUP_SIBLING_OVERLAP",
+      "WARN_GROUP_SIBLING_OVERLAP",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION",
+      "WARN_GROUP_FOREIGN_INTRUSION"
+    ],
+    "checkIdsPassed": [
+      "inv-structural-ids",
+      "inv-color-unique",
+      "inv-conservation",
+      "inv-termination",
+      "inv-visual-homomorphism",
+      "inv-domain-hierarchy",
+      "inv-abstract-homomorphism"
+    ],
+    "checkIdsFailed": [
+      "inv-forward-dag",
+      "inv-sink-zero",
+      "inv-filter-routing"
+    ],
+    "nodeCount": 16,
+    "edgeCount": 21,
+    "segmentCount": 14
+  },
+  "expectedSceneMetrics": {
+    "bezier": {
+      "nodeCount": 16,
+      "edgeCount": 21,
+      "segmentCount": 14,
+      "crossingPairCount": 4,
+      "labelOverlapCount": 0,
+      "width": 2897,
+      "height": 1974
+    },
+    "orthogonal": {
+      "nodeCount": 16,
+      "edgeCount": 21,
+      "segmentCount": 14,
+      "crossingPairCount": 6,
+      "labelOverlapCount": 0,
+      "width": 2897,
+      "height": 1974
+    }
+  }
+}

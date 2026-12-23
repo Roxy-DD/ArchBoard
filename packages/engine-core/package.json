@@ -1,0 +1,16 @@
+{
+  "name": "@archboard/engine-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@archboard/formal-spec": "*",
+    "@archboard/schema": "*"
+  },
+  "scripts": {
+    "lint": "tsc --noEmit -p tsconfig.json"
+  }
+}

@@ -10,6 +10,8 @@ export type ExportPresentationMode = 'bars' | 'table' | 'both';
 
 export type ThemeMode = 'light' | 'dark';
 
+export type BackgroundMode = 'grid' | 'dots' | 'blank';
+
 export type EdgeRoutingMode = 'bezier' | 'orthogonal';
 
 export type CanvasTool =
@@ -242,6 +244,17 @@ export type BuiltInTemplateId =
   | 'industrial-10k'
   | 'custom';
 
+export interface StoryStep {
+  id: string;
+  title: string;
+  narrative: string;
+  focusNodeIds: string[];
+  focusEdgeIds?: string[];
+  highlightSegmentId?: string;
+  accentColor?: string;
+  cameraZoom?: number;
+}
+
 export interface ArchProjectDocument {
   schema?: 'archboard/v2';
   projectName: string;
@@ -250,5 +263,7 @@ export interface ArchProjectDocument {
   edges: CanvasEdge[];
   segments: InfoSegment[];
   groups: CanvasGroup[];
+  stories?: StoryStep[];
 }
+
 

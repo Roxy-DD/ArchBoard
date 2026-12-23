@@ -614,13 +614,13 @@ export const BlueprintNodeAttachment = memo(function BlueprintNodeAttachment({
         transform: 'translate(-50%, -50%)',
       }}
     >
-      {/* 4-side interactive connection port handles */}
+      {/* 4-side interactive connection port handles with 24x24px ergonomic hit area */}
       {(
         [
-          {pos: 'top', style: {top: -5, left: '50%', transform: 'translateX(-50%)'}},
-          {pos: 'right', style: {right: -5, top: '50%', transform: 'translateY(-50%)'}},
-          {pos: 'bottom', style: {bottom: -5, left: '50%', transform: 'translateX(-50%)'}},
-          {pos: 'left', style: {left: -5, top: '50%', transform: 'translateY(-50%)'}},
+          {pos: 'top', style: {top: 0, left: '50%', transform: 'translate(-50%, -50%)'}},
+          {pos: 'right', style: {right: 0, top: '50%', transform: 'translate(50%, -50%)'}},
+          {pos: 'bottom', style: {bottom: 0, left: '50%', transform: 'translate(-50%, 50%)'}},
+          {pos: 'left', style: {left: 0, top: '50%', transform: 'translate(-50%, -50%)'}},
         ] as const
       ).map((port) => {
         const portActiveTone =
@@ -634,7 +634,7 @@ export const BlueprintNodeAttachment = memo(function BlueprintNodeAttachment({
                 ? 'opacity-100 scale-125 bg-blue-600 ring-4 ring-blue-500/35 dark:bg-sky-400 dark:ring-sky-400/40'
                 : isSelected
                   ? 'opacity-90 bg-blue-600 dark:bg-sky-400'
-                  : 'opacity-0 group-hover:opacity-100 bg-blue-600 dark:bg-sky-400';
+                  : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 bg-blue-600 dark:bg-sky-400';
 
         return (
           <button
@@ -644,11 +644,15 @@ export const BlueprintNodeAttachment = memo(function BlueprintNodeAttachment({
               e.stopPropagation();
               onStartPortConnect(node.id, e.clientX, e.clientY);
             }}
-            className={`pointer-events-auto absolute h-2.5 w-2.5 cursor-crosshair rounded-full border border-white transition-all duration-100 dark:border-slate-900 ${portActiveTone}`}
+            className="pointer-events-auto group/port absolute flex h-6 w-6 cursor-crosshair items-center justify-center rounded-full"
             style={port.style}
             title="拖拽或点击连线到目标节点"
-            aria-label={`从 ${name} 连线`}
-          />
+            aria-label={`从 ${name}（${port.pos}）拉出连线`}
+          >
+            <span
+              className={`h-2.5 w-2.5 rounded-full border border-white transition-all duration-100 group-hover/port:scale-125 dark:border-slate-900 ${portActiveTone}`}
+            />
+          </button>
         );
       })}
 

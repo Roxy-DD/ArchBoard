@@ -1,0 +1,10 @@
+[package]
+name = "arch-algebra"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+arch-types = { path = "../arch-types" }
+petgraph.workspace = true
+rayon.workspace = true

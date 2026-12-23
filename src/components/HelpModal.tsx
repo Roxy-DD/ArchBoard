@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import {toast} from 'sonner';
+import {useDialogA11y} from '../hooks/useDialogA11y';
 import {useArchStore} from '../store/useArchStore';
 import type {DisplayMode, ThemeMode} from '../types/canvas';
 
@@ -416,6 +417,9 @@ export function HelpModal() {
   const [activeChapter, setActiveChapter] = useState<HelpChapterId>('quickstart');
   const [searchQuery, setSearchQuery] = useState('');
   const contentScrollRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useDialogA11y(isOpen, dialogRef, () => setHelpOpen(false));
 
   useEffect(() => {
     if (contentScrollRef.current) {
@@ -479,7 +483,9 @@ export function HelpModal() {
       aria-label="ArchBoard 使用指南与设计原理"
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl dark:border-slate-700 dark:bg-[#111a27]"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl focus:outline-none dark:border-slate-700 dark:bg-[#111a27]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Modal Header + Search Bar */}

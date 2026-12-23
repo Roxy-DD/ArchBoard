@@ -146,8 +146,9 @@ function VirtualSegmentList({
               <button
                 type="button"
                 onClick={() => onDelete(seg.id)}
-                className="mr-1.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                className="mr-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
                 title={`删除字段 ${seg.name}`}
+                aria-label={`删除字段 ${seg.name}`}
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -212,7 +213,9 @@ function VirtualSegmentList({
                 <button
                   type="button"
                   onClick={() => onDelete(seg.id)}
-                  className="mr-1.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                  className="mr-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                  title={`删除字段 ${seg.name}`}
+                  aria-label={`删除字段 ${seg.name}`}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -451,7 +454,7 @@ export function InspectorPanel({
   if (isInspectorCollapsed && collapsedSummary) {
     return (
       <div
-        className="pointer-events-auto absolute right-4 top-16 z-20 flex max-w-[280px] items-center gap-2 rounded-lg border border-slate-300 bg-white/95 px-2.5 py-2 shadow-sm backdrop-blur-sm dark:border-slate-700 dark:bg-[#111a27]/95"
+        className="pointer-events-auto absolute right-3 top-16 z-20 flex max-w-[280px] items-center gap-2 rounded-lg border border-slate-300 bg-white/95 px-2.5 py-2 shadow-sm backdrop-blur-sm md:right-4 dark:border-slate-700 dark:bg-[#111a27]/95"
         aria-label="已收起的检视面板入口"
       >
         <span
@@ -464,7 +467,7 @@ export function InspectorPanel({
         <button
           type="button"
           onClick={() => setInspectorCollapsed(false)}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-800 transition-colors hover:bg-slate-100 whitespace-nowrap dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+          className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-800 transition-colors hover:bg-slate-100 whitespace-nowrap dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
           title="重新展开检视面板"
         >
           <PanelRightOpen className="h-3.5 w-3.5" />
@@ -473,11 +476,11 @@ export function InspectorPanel({
         <button
           type="button"
           onClick={clearSelection}
-          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white"
+          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white"
           title={selectedTrace || selectedCompositeTrace ? '结束追踪并关闭' : '取消选中'}
           aria-label="关闭检查器并退出当前高亮"
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="h-4 w-4" />
         </button>
       </div>
     );
@@ -485,9 +488,13 @@ export function InspectorPanel({
 
   return (
     <aside
-      className="pointer-events-auto absolute right-4 top-16 bottom-4 z-20 flex w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white/95 shadow-sm backdrop-blur-sm dark:border-slate-700 dark:bg-[#111a27]/95"
+      className="pointer-events-auto absolute inset-x-3 bottom-3 top-auto z-25 flex max-h-[52vh] flex-col overflow-hidden rounded-xl border border-slate-300 bg-white/95 shadow-lg backdrop-blur-sm md:inset-x-auto md:right-4 md:top-16 md:bottom-4 md:z-20 md:max-h-none md:w-[360px] md:rounded-lg md:shadow-sm dark:border-slate-700 dark:bg-[#111a27]/95"
       aria-label="架构属性与生命周期检查器"
     >
+      {/* Mobile bottom-sheet visual drag indicator */}
+      <div className="flex justify-center pt-2 md:hidden" aria-hidden="true">
+        <span className="h-1 w-9 rounded-full bg-slate-300 dark:bg-slate-700" />
+      </div>
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700/80">
         <div className="min-w-0 flex-1">

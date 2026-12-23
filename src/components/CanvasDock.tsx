@@ -77,7 +77,7 @@ export function CanvasDock() {
   return (
     <nav
       aria-label="工程图纸工具栏"
-      className="pointer-events-auto absolute left-4 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-1 rounded-xl border border-slate-300 bg-white/95 p-1.5 shadow-xs backdrop-blur-sm dark:border-slate-700 dark:bg-[#111a27]/95"
+      className="bp-scroll pointer-events-auto absolute left-3 top-1/2 z-20 flex max-h-[calc(100%-8.5rem)] -translate-y-1/2 flex-col gap-1 overflow-y-auto rounded-xl border border-slate-300 bg-white/95 p-1.5 shadow-xs backdrop-blur-sm sm:left-4 dark:border-slate-700 dark:bg-[#111a27]/95"
     >
       {tools.map((t) => {
         const Icon = t.icon;
@@ -90,7 +90,7 @@ export function CanvasDock() {
                 onClick={() => setActiveTool(t.id)}
                 aria-label={t.label}
                 aria-pressed={active}
-                className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition-colors ${
+                className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors ${
                   active
                     ? 'bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
@@ -104,7 +104,7 @@ export function CanvasDock() {
         );
       })}
 
-      <div className="my-1 h-px bg-slate-200 dark:bg-slate-700/80" aria-hidden="true" />
+      <div className="my-1 h-px shrink-0 bg-slate-200 dark:bg-slate-700/80" aria-hidden="true" />
 
       <Tooltip>
         <TooltipTrigger asChild>
@@ -112,7 +112,7 @@ export function CanvasDock() {
             type="button"
             onClick={handleQuickGroup}
             aria-label="新建分组边界框"
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <Box className="h-4 w-4" />
           </button>
@@ -127,7 +127,7 @@ export function CanvasDock() {
             onClick={handleAutoLayout}
             disabled={isLayouting}
             aria-label="后台拓扑自动排布"
-            className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition-colors ${
+            className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors ${
               isLayouting
                 ? 'cursor-wait text-slate-400'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
@@ -139,7 +139,7 @@ export function CanvasDock() {
         <TooltipContent side="right">ELK / 拓扑自动分层排布 (Worker)</TooltipContent>
       </Tooltip>
 
-      <div className="my-1 h-px bg-slate-200 dark:bg-slate-700/80" aria-hidden="true" />
+      <div className="my-1 h-px shrink-0 bg-slate-200 dark:bg-slate-700/80" aria-hidden="true" />
 
       <Tooltip>
         <TooltipTrigger asChild>
@@ -148,7 +148,7 @@ export function CanvasDock() {
             disabled={pastCount === 0}
             onClick={() => useArchStore.temporal.getState().undo()}
             aria-label="撤销"
-            className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors ${
               pastCount === 0
                 ? 'cursor-not-allowed text-slate-300 dark:text-slate-700'
                 : 'cursor-pointer text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
@@ -167,7 +167,7 @@ export function CanvasDock() {
             disabled={futureCount === 0}
             onClick={() => useArchStore.temporal.getState().redo()}
             aria-label="重做"
-            className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors ${
               futureCount === 0
                 ? 'cursor-not-allowed text-slate-300 dark:text-slate-700'
                 : 'cursor-pointer text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'

@@ -27,6 +27,7 @@ import {prepareExportEdgesWithMinimalClearance} from '../engine/edgeGeometry';
 import {isEdgeFeedback} from '../engine/infoFlowAlgebra';
 import {computeLayoutAsync} from '../engine/workerClient';
 import {findLeanSymbolLineRange} from '../formal/leanTheoremRefs';
+import {useDialogA11y} from '../hooks/useDialogA11y';
 import {useArchStore} from '../store/useArchStore';
 import type {
   EdgeRoutingMode,
@@ -88,6 +89,7 @@ export function ExportModal({
   const segments = useArchStore((s) => s.segments);
   const groups = useArchStore((s) => s.groups);
   const themeMode = useArchStore((s) => s.themeMode);
+  const backgroundMode = useArchStore((s) => s.backgroundMode);
   const edgeRoutingMode = useArchStore((s) => s.edgeRoutingMode);
   const showGroups = useArchStore((s) => s.showGroups);
   const exportJson = useArchStore((s) => s.exportJson);
@@ -96,7 +98,10 @@ export function ExportModal({
   const exportModalTarget = useArchStore((s) => s.exportModalTarget);
   const [targetLeanSymbol, setTargetLeanSymbol] = useState<string | null>(null);
   const leanScrollRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const handledTargetNonceRef = useRef<number>(0);
+
+  useDialogA11y(isOpen, dialogRef, onClose);
 
   const [exportPresentation, setExportPresentation] = useState<ExportPresentationMode>('both');
   const [exportRouting, setExportRouting] = useState<EdgeRoutingMode>(edgeRoutingMode);
@@ -238,6 +243,7 @@ export function ExportModal({
             groups,
             report,
             themeMode,
+            backgroundMode,
             displayMode: exportPresentation,
             edgeRoutingMode: exportRouting,
             unclipped: true,
@@ -259,6 +265,7 @@ export function ExportModal({
       groups,
       report,
       themeMode,
+      backgroundMode,
       exportPresentation,
       exportRouting,
       showGroups,
@@ -279,6 +286,7 @@ export function ExportModal({
             groups,
             report,
             themeMode,
+            backgroundMode,
             displayMode: exportPresentation,
             edgeRoutingMode: exportRouting,
             unclipped: true,
@@ -301,6 +309,7 @@ export function ExportModal({
       groups,
       report,
       themeMode,
+      backgroundMode,
       exportPresentation,
       exportRouting,
       showGroups,
@@ -321,6 +330,7 @@ export function ExportModal({
             groups,
             report,
             themeMode,
+            backgroundMode,
             displayMode: exportPresentation,
             edgeRoutingMode: exportRouting,
             unclipped: true,
@@ -343,6 +353,7 @@ export function ExportModal({
       groups,
       report,
       themeMode,
+      backgroundMode,
       exportPresentation,
       exportRouting,
       showGroups,
@@ -404,7 +415,9 @@ export function ExportModal({
       aria-label="导出结构化代码与形式化验证报告"
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl dark:border-slate-700 dark:bg-[#111a27]"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl focus:outline-none dark:border-slate-700 dark:bg-[#111a27]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -650,6 +663,7 @@ export function ExportModal({
                               groups,
                               report,
                               themeMode,
+                              backgroundMode,
                               displayMode: exportPresentation,
                               edgeRoutingMode: exportRouting,
                               unclipped: true,

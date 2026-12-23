@@ -2,28 +2,35 @@ import type {
   CanvasEdge,
   CanvasGroup,
   CanvasNode,
-  EdgeRoutingMode,
-  ExportPresentationMode,
   InfoSegment,
-  ThemeMode,
   VerificationReport,
 } from '../types/canvas';
 import {
-  buildDomainHeaderRects,
-  buildEdgeRoutingContext,
-  resolveNonOverlappingEdgeLabels,
-  sampleEdgeGeometry,
-  type EdgeGeomEndpoint,
-  type EdgeLabelCandidateInput,
-  type EdgeRoutingContext,
-  type SampledEdgeGeometry,
-} from './edgeGeometry';
-import {
-  buildCollapsedView,
-  computeGroupBoundsMap,
-  isEdgeFeedback,
-  projectVisualEdge,
-} from './infoFlowAlgebra';
+  buildSceneRenderIR,
+  type BlueprintVisualExportOptions,
+} from './sceneIr';
+export {
+  buildExportScene,
+  buildSceneRenderIR,
+  computeArrowheadGeometry,
+  formatExportEdgeLabel,
+  getExportModeSummaryText,
+  measureBlueprintExportSize,
+  prepareSceneSampledEdges,
+  resolveNodeLabelAndStackCoords,
+  resolveSceneEdgeLabels,
+  type AttachmentAnchorCoords,
+  type BlueprintVisualExportOptions,
+  type ExportScene,
+  type ResolvedNodeLabelCoords,
+  type SceneIrArrowhead,
+  type SceneIrCollapsedCapsule,
+  type SceneIrEdge,
+  type SceneIrGroup,
+  type SceneIrNode,
+  type SceneRenderIR,
+  type SceneSampledEdge,
+} from './sceneIr';
 import {
   C_FRAME_COLOR,
   C_FRAME_THICKNESS,
@@ -37,11 +44,6 @@ import {
   EXPORT_TABLE_FOOTER_H,
   EXPORT_TABLE_HEADER_H,
   EXPORT_TABLE_ROW_H,
-  computeAllNodeFootprints,
-  computeExportNodeAttachmentLayout,
-  type ExportNodeAttachmentLayout,
-  type NodeVisualFootprint,
-  type WorldRect,
 } from './visualFootprint';
 
 function safeIdent(raw: string, fallback = 'item'): string {
@@ -314,456 +316,27 @@ export function generateAuditMarkdown(
   return lines.join('\n');
 }
 
-export interface BlueprintVisualExportOptions {
-  projectName: string;
-  nodes: CanvasNode[];
-  edges: CanvasEdge[];
-  segments: InfoSegment[];
-  groups: CanvasGroup[];
-  report: VerificationReport;
-  themeMode: ThemeMode;
-  edgeRoutingMode: EdgeRoutingMode;
-  displayMode?: ExportPresentationMode;
-  unclipped?: boolean;
-  preserveUserRoutes?: boolean;
-  showGroups?: boolean;
-  animated?: boolean;
-  highlightedEdgeIds?: Set<string>;
-  highlightedNodeIds?: Set<string>;
-  activeAccentColor?: string;
-}
-
-export interface ExportScene {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-  width: number;
-  height: number;
-  collapsed: ReturnType<typeof buildCollapsedView>;
-  groupBounds: Map<string, ReturnType<typeof computeGroupBoundsMap> extends Map<string, infer V> ? V : never>;
-  domainHeaderRects: WorldRect[];
-  footprints: Map<string, NodeVisualFootprint>;
-  endpointMap: Map<string, EdgeGeomEndpoint>;
-  upstreamComputeBySinkId: Map<string, CanvasNode>;
-  attachmentLayouts: Map<string, ExportNodeAttachmentLayout>;
-  routingContext: EdgeRoutingContext;
-}
-
-export function buildExportScene(opts: BlueprintVisualExportOptions): ExportScene {
-  const {nodes, edges, segments, groups} = opts;
-  const exportMode: ExportPresentationMode = opts.displayMode ?? 'bars';
-  const unclipped = opts.unclipped ?? true;
-
-  const collapsed = buildCollapsedView(nodes, edges, segments, groups);
-  const footprints = computeAllNodeFootprints(
-    nodes,
-    edges,
-    opts.report.nodeEvaluations,
-    exportMode,
-    {unclipped}
-  );
-  const groupBounds = computeGroupBoundsMap(nodes, groups, undefined, footprints);
-  const endpointMap = new Map<string, EdgeGeomEndpoint>();
-
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-  const upstreamComputeBySinkId = new Map<string, CanvasNode>();
-  for (const e of edges) {
-    if (e.isFeedback || e.isAbstractDomainFlow) continue;
-    const src = nodeMap.get(e.sourceId);
-    const dst = nodeMap.get(e.targetId);
-    if (src?.role === 'compute' && dst?.role === 'sink' && !upstreamComputeBySinkId.has(dst.id)) {
-      upstreamComputeBySinkId.set(dst.id, src);
-    }
-  }
-
-  const attachmentLayouts = new Map<string, ExportNodeAttachmentLayout>();
-
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-
-  const includeRect = (x0: number, y0: number, x1: number, y1: number) => {
-    minX = Math.min(minX, x0);
-    minY = Math.min(minY, y0);
-    maxX = Math.max(maxX, x1);
-    maxY = Math.max(maxY, y1);
-  };
-
-  for (const n of collapsed.visibleNodes) {
-    endpointMap.set(n.id, n);
-    const evalNode = opts.report.nodeEvaluations[n.id];
-    const upComp = n.role === 'sink' ? upstreamComputeBySinkId.get(n.id) : undefined;
-    const upEval = upComp ? opts.report.nodeEvaluations[upComp.id] : undefined;
-    const att = computeExportNodeAttachmentLayout(n, evalNode, exportMode, upComp, upEval);
-    attachmentLayouts.set(n.id, att);
-
-    const fp = footprints.get(n.id);
-    const le = fp?.leftExtent ?? n.width / 2 + 120;
-    const re = fp?.rightExtent ?? n.width / 2 + 220;
-    const te = fp?.topExtent ?? n.height / 2 + 48;
-    const be = fp?.bottomExtent ?? n.height / 2 + 48;
-    includeRect(n.x - le - 28, n.y - te - 28, n.x + re + 28, n.y + be + 28);
-  }
-  for (const cg of collapsed.collapsedGroups) {
-    endpointMap.set(cg.proxyNodeId, {
-      id: cg.proxyNodeId,
-      x: cg.x,
-      y: cg.y,
-      width: cg.width,
-      height: cg.height,
-      shape: 'square',
-      role: 'compute',
-    });
-    includeRect(
-      cg.x - cg.width / 2 - 40,
-      cg.y - cg.height / 2 - 40,
-      cg.x + cg.width / 2 + 40,
-      cg.y + cg.height / 2 + 40
-    );
-  }
-  for (const g of groups) {
-    if (g.collapsed) continue;
-    const b = groupBounds.get(g.id);
-    if (!b) continue;
-    endpointMap.set(g.id, {
-      id: g.id,
-      x: b.x,
-      y: b.y,
-      width: b.width,
-      height: b.height,
-      shape: 'square',
-      role: 'compute',
-    });
-    includeRect(b.minX - 44, b.minY - 44, b.maxX + 44, b.maxY + 44);
-  }
-
-  const domainHeaderRects =
-    opts.showGroups === false ? [] : buildDomainHeaderRects(groups, groupBounds);
-
-  const routingContext = buildEdgeRoutingContext(
-    endpointMap,
-    collapsed.visibleEdges,
-    footprints,
-    {
-      isFeedbackFn: isEdgeFeedback,
-      forceAutoRouting: false,
-      preserveUserRoutes: opts.preserveUserRoutes,
-      domainHeaderRects,
-    }
-  );
-
-  if (!Number.isFinite(minX)) {
-    minX = -400;
-    minY = -300;
-    maxX = 400;
-    maxY = 300;
-  }
-
-  for (const route of routingContext.bypassByEdgeId.values()) {
-    minX = Math.min(minX, route.bypassX - 48);
-    maxX = Math.max(maxX, route.bypassX + 48);
-  }
-  for (const outerX of routingContext.feedbackOuterXByEdgeId.values()) {
-    minX = Math.min(minX, outerX - 52);
-  }
-  for (const upInfo of routingContext.upwardOuterXByEdgeId.values()) {
-    minX = Math.min(minX, upInfo.x - 52);
-    maxX = Math.max(maxX, upInfo.x + 52);
-  }
-
-  // Expand slightly for sheet title block & feedback bypass loops
-  minX -= 120;
-  minY -= 76;
-  maxX += 120;
-  maxY += 64;
-
-  return {
-    minX,
-    minY,
-    maxX,
-    maxY,
-    width: Math.max(400, Math.round(maxX - minX)),
-    height: Math.max(300, Math.round(maxY - minY)),
-    collapsed,
-    groupBounds,
-    domainHeaderRects,
-    footprints,
-    endpointMap,
-    upstreamComputeBySinkId,
-    attachmentLayouts,
-    routingContext,
-  };
-}
-
-export function measureBlueprintExportSize(
-  opts: BlueprintVisualExportOptions
-): {width: number; height: number} {
-  const s = buildExportScene(opts);
-  return {width: s.width, height: s.height};
-}
-
-interface AttachmentAnchorCoords {
-  attLeftX: number;
-  attRightX: number;
-  stackTopY: number;
-}
-
-export function resolveNodeLabelAndStackCoords(
-  dn: CanvasNode,
-  att: ExportNodeAttachmentLayout
-): AttachmentAnchorCoords & {
-  tickX1: number;
-  tickX2: number;
-  labelX: number;
-  labelY: number;
-  labelAnchor: 'start' | 'end' | 'middle';
-} {
-  if (att.isVerticalLabel) {
-    const labelX = dn.x;
-    const labelY =
-      dn.labelSide === 'top' ? dn.y - dn.height / 2 - 16 : dn.y + dn.height / 2 + 24;
-    const tickX1 =
-      att.attachSide === 'left' ? dn.x - dn.width / 2 - 8 : dn.x + dn.width / 2 + 8;
-    const tickX2 = att.attachSide === 'left' ? tickX1 - 8 : tickX1 + 8;
-    const attLeftX =
-      att.attachSide === 'left'
-        ? tickX2 - 8 - att.combinedWidth
-        : tickX2 + 8;
-    return {
-      tickX1,
-      tickX2,
-      labelX,
-      labelY,
-      labelAnchor: 'middle',
-      attLeftX,
-      attRightX: attLeftX + att.combinedWidth,
-      stackTopY: dn.y - att.combinedHeight / 2,
-    };
-  }
-
-  if (att.attachSide === 'left') {
-    const tickX2 = dn.x - dn.width / 2 - 10;
-    const tickX1 = tickX2 - 10;
-    const labelX = tickX1 - 8;
-    const attRightX = labelX - att.labelWidth - 14;
-    return {
-      tickX1,
-      tickX2,
-      labelX,
-      labelY: dn.y + 4.5,
-      labelAnchor: 'end',
-      attLeftX: attRightX - att.combinedWidth,
-      attRightX,
-      stackTopY: dn.y - att.combinedHeight / 2,
-    };
-  }
-
-  const tickX1 = dn.x + dn.width / 2 + 10;
-  const tickX2 = tickX1 + 10;
-  const labelX = tickX2 + 8;
-  const attLeftX = labelX + att.labelWidth + 14;
-  return {
-    tickX1,
-    tickX2,
-    labelX,
-    labelY: dn.y + 4.5,
-    labelAnchor: 'start',
-    attLeftX,
-    attRightX: attLeftX + att.combinedWidth,
-    stackTopY: dn.y - att.combinedHeight / 2,
-  };
-}
-
-export function getExportModeSummaryText(mode: ExportPresentationMode, routing: EdgeRoutingMode): string {
-  const modeLabel =
-    mode === 'both'
-      ? 'BARS + FULL TABLES'
-      : mode === 'table'
-        ? 'FULL UNROLLED TABLES'
-        : 'DETAILED PROPORTIONAL BARS';
-  const routeLabel = routing === 'orthogonal' ? 'ORTHOGONAL CAD' : 'SMOOTH BEZIER';
-  return `${modeLabel} · ${routeLabel}`;
-}
-
-export interface SceneSampledEdge {
-  e: CanvasEdge;
-  src: EdgeGeomEndpoint;
-  dst: EdgeGeomEndpoint;
-  fb: boolean;
-  fbIdx: number;
-  proj: ReturnType<typeof projectVisualEdge>;
-  zRank: number;
-  sampled: SampledEdgeGeometry;
-}
-
-export function prepareSceneSampledEdges(
-  scene: ExportScene,
-  opts: {
-    highlightedEdgeIds: Set<string>;
-    highlightedNodeIds: Set<string>;
-    activeAccentColor: string;
-    edgeRoutingMode: EdgeRoutingMode;
-    themeMode: ThemeMode;
-    animated: boolean;
-  }
-): SceneSampledEdge[] {
-  const hasActiveHighlight =
-    opts.highlightedEdgeIds.size > 0 || opts.highlightedNodeIds.size > 0;
-  let fbCounter = 0;
-
-  return scene.collapsed.visibleEdges
-    .map((e) => {
-      const src = scene.endpointMap.get(e.sourceId);
-      const dst = scene.endpointMap.get(e.targetId);
-      if (!src || !dst) return null;
-      const fb = isEdgeFeedback(e);
-      const fbIdx = fb ? fbCounter++ : 0;
-      const proj = projectVisualEdge(
-        e,
-        opts.highlightedEdgeIds,
-        hasActiveHighlight,
-        opts.animated,
-        opts.activeAccentColor,
-        undefined,
-        undefined,
-        opts.themeMode
-      );
-      const zRank = proj.isDimmed ? 0 : proj.isHighlighted ? 2 : 1;
-      return {e, src, dst, fb, fbIdx, proj, zRank};
-    })
-    .filter((x): x is NonNullable<typeof x> => Boolean(x))
-    .sort(
-      (a, b) =>
-        a.zRank - b.zRank ||
-        (a.proj.isFeedback ? 0 : 1) - (b.proj.isFeedback ? 0 : 1)
-    )
-    .map((entry) => ({
-      ...entry,
-      sampled: sampleEdgeGeometry(
-        entry.src,
-        entry.dst,
-        entry.e,
-        entry.fb,
-        entry.fbIdx,
-        opts.edgeRoutingMode,
-        false,
-        scene.routingContext
-      ),
-    }));
-}
-
-export function formatExportEdgeLabel(edge: CanvasEdge): string {
-  const blockedCount = edge.blockedSegmentIds?.length ?? 0;
-  const legacyAllowedCount = edge.allowedSegmentIds?.length ?? 0;
-  return [
-    edge.label,
-    blockedCount > 0
-      ? `拦截:${blockedCount}`
-      : legacyAllowedCount > 0
-        ? `放行:${legacyAllowedCount}`
-        : null,
-  ]
-    .filter(Boolean)
-    .join(' ');
-}
-
-export function resolveSceneEdgeLabels(
-  scene: ExportScene,
-  sampledEdges: SceneSampledEdge[]
-): Map<string, {x: number; y: number; text: string}> {
-  const labelObstacles: WorldRect[] = [...scene.domainHeaderRects];
-  for (const dn of scene.collapsed.visibleNodes) {
-    const fp = scene.footprints.get(dn.id);
-    if (fp) {
-      labelObstacles.push({
-        minX: dn.x - fp.leftExtent - 4,
-        maxX: dn.x + fp.rightExtent + 4,
-        minY: dn.y - fp.topExtent - 4,
-        maxY: dn.y + fp.bottomExtent + 4,
-      });
-    } else {
-      labelObstacles.push({
-        minX: dn.x - dn.width / 2 - 8,
-        maxX: dn.x + dn.width / 2 + 8,
-        minY: dn.y - dn.height / 2 - 8,
-        maxY: dn.y + dn.height / 2 + 8,
-      });
-    }
-  }
-  for (const cg of scene.collapsed.collapsedGroups) {
-    labelObstacles.push({
-      minX: cg.x - cg.width / 2 - 6,
-      maxX: cg.x + cg.width / 2 + 6,
-      minY: cg.y - cg.height / 2 - 6,
-      maxY: cg.y + cg.height / 2 + 6,
-    });
-  }
-
-  const labelCandidateList: EdgeLabelCandidateInput[] = [];
-  const labelTextById = new Map<string, string>();
-  const allSampledList: SampledEdgeGeometry[] = sampledEdges.map((x) => x.sampled);
-
-  for (const entry of sampledEdges) {
-    if (entry.proj.isDimmed) continue;
-    const edgeLblText = formatExportEdgeLabel(entry.e);
-    if (edgeLblText) {
-      labelTextById.set(entry.e.id, edgeLblText);
-      labelCandidateList.push({
-        id: entry.e.id,
-        text: edgeLblText,
-        sampled: entry.sampled,
-        priority: entry.zRank * 10 + (entry.proj.isFeedback ? 0 : 2),
-        fontSize: 10.5,
-      });
-    }
-  }
-
-  const resolvedPos = resolveNonOverlappingEdgeLabels(
-    labelCandidateList,
-    labelObstacles,
-    allSampledList
-  );
-
-  const out = new Map<string, {x: number; y: number; text: string}>();
-  for (const entry of sampledEdges) {
-    const text = labelTextById.get(entry.e.id);
-    if (!text) continue;
-    const pos = resolvedPos.get(entry.e.id) ?? {
-      x: entry.sampled.labelX,
-      y: entry.sampled.labelY - 6,
-    };
-    out.set(entry.e.id, {x: pos.x, y: pos.y, text});
-  }
-  return out;
-}
-
 /**
- * Generates a crisp standalone SVG blueprint (Static print-ready or Dynamic animated SMIL `<animateMotion>`).
+ * Generates a crisp standalone SVG blueprint from the unified pure-data SceneRenderIR.
  */
 export function generateBlueprintSvg(opts: BlueprintVisualExportOptions): string {
+  const ir = buildSceneRenderIR(opts);
   const {
-    projectName,
-    groups,
-    report,
+    bounds: scene,
     themeMode,
-    edgeRoutingMode,
-    displayMode = 'bars',
-    showGroups = true,
-    animated = false,
-    highlightedEdgeIds = new Set<string>(),
-    highlightedNodeIds = new Set<string>(),
-    activeAccentColor = '#2563eb',
-  } = opts;
-
-  const scene = buildExportScene(opts);
+    backgroundMode,
+    animated,
+    hasActiveHighlight,
+    activeAccentColor,
+  } = ir;
   const isDark = themeMode === 'dark';
   const palette = isDark
     ? {
         bg: '#0b111a',
         gridMinor: '#131e2e',
         gridMajor: '#1d2e45',
+        dotMinor: '#263850',
+        dotMajor: '#385275',
         nodeFill: '#111a27',
         nodeStroke: '#cbd5e1',
         cardBg: '#111a27',
@@ -782,6 +355,8 @@ export function generateBlueprintSvg(opts: BlueprintVisualExportOptions): string
         bg: '#f7f8fa',
         gridMinor: '#e5e9f0',
         gridMajor: '#cbd5e1',
+        dotMinor: '#cbd5e1',
+        dotMajor: '#94a3b8',
         nodeFill: '#ffffff',
         nodeStroke: '#0f172a',
         cardBg: '#ffffff',
@@ -797,21 +372,29 @@ export function generateBlueprintSvg(opts: BlueprintVisualExportOptions): string
         feedbackText: '#b45309',
       };
 
-  const hasActiveHighlight = highlightedEdgeIds.size > 0 || highlightedNodeIds.size > 0;
   const parts: string[] = [];
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.width}" height="${scene.height}" viewBox="${scene.minX} ${scene.minY} ${scene.width} ${scene.height}">`
   );
-  parts.push(`<title>${escapeXml(projectName)} · ArchBoard Blueprint</title>`);
+  parts.push(`<title>${escapeXml(ir.sheetHeader.title)} · ArchBoard Blueprint</title>`);
 
-  // Blueprint grid pattern & arrow markers
+  // Blueprint background patterns (grid / dots / blank) & SMIL animation styles
   parts.push('<defs>');
-  parts.push(
-    `<pattern id="bp-grid-minor" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 L 0 0 0 24" fill="none" stroke="${palette.gridMinor}" stroke-width="0.8"/></pattern>`
-  );
-  parts.push(
-    `<pattern id="bp-grid-major" width="120" height="120" patternUnits="userSpaceOnUse"><rect width="120" height="120" fill="url(#bp-grid-minor)"/><path d="M 120 0 L 0 0 0 120" fill="none" stroke="${palette.gridMajor}" stroke-width="1.1"/></pattern>`
-  );
+  if (backgroundMode === 'grid') {
+    parts.push(
+      `<pattern id="bp-grid-minor" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 L 0 0 0 24" fill="none" stroke="${palette.gridMinor}" stroke-width="0.8"/></pattern>`
+    );
+    parts.push(
+      `<pattern id="bp-grid-major" width="120" height="120" patternUnits="userSpaceOnUse"><rect width="120" height="120" fill="url(#bp-grid-minor)"/><path d="M 120 0 L 0 0 0 120" fill="none" stroke="${palette.gridMajor}" stroke-width="1.1"/></pattern>`
+    );
+  } else if (backgroundMode === 'dots') {
+    parts.push(
+      `<pattern id="bp-dot-minor" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.15" fill="${palette.dotMinor}"/></pattern>`
+    );
+    parts.push(
+      `<pattern id="bp-dot-major" width="120" height="120" patternUnits="userSpaceOnUse"><rect width="120" height="120" fill="url(#bp-dot-minor)"/><circle cx="12" cy="12" r="1.65" fill="${palette.dotMajor}"/></pattern>`
+    );
+  }
   if (animated) {
     parts.push(
       '<style>.edge-dash-anim{animation:bp-dash 1.8s linear infinite;}@keyframes bp-dash{to{stroke-dashoffset:-22;}}</style>'
@@ -819,104 +402,67 @@ export function generateBlueprintSvg(opts: BlueprintVisualExportOptions): string
   }
   parts.push('</defs>');
 
-  // Background + Blueprint Grid
+  // Solid base + optional Grid or Dot Matrix pattern
   parts.push(
     `<rect x="${scene.minX}" y="${scene.minY}" width="${scene.width}" height="${scene.height}" fill="${palette.bg}"/>`
   );
-  parts.push(
-    `<rect x="${scene.minX}" y="${scene.minY}" width="${scene.width}" height="${scene.height}" fill="url(#bp-grid-major)"/>`
-  );
+  if (backgroundMode === 'grid') {
+    parts.push(
+      `<rect x="${scene.minX}" y="${scene.minY}" width="${scene.width}" height="${scene.height}" fill="url(#bp-grid-major)"/>`
+    );
+  } else if (backgroundMode === 'dots') {
+    parts.push(
+      `<rect x="${scene.minX}" y="${scene.minY}" width="${scene.width}" height="${scene.height}" fill="url(#bp-dot-major)"/>`
+    );
+  }
 
   // Title block stamp in top-left corner of physical sheet
   parts.push(
     `<g transform="translate(${scene.minX + 24}, ${scene.minY + 28})">` +
-      `<text font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="${palette.textPrimary}">${escapeXml(projectName)}</text>` +
-      `<text y="18" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="${palette.textMuted}">${report.nodeCount} NODES · ${report.edgeCount} EDGES · ${report.segmentCount} FIELDS · ${getExportModeSummaryText(displayMode, edgeRoutingMode)} · ${report.allPassed ? 'FORMALLY VERIFIED' : 'DIAGNOSTICS FLAGGED'}</text>` +
+      `<text font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="${palette.textPrimary}">${escapeXml(ir.sheetHeader.title)}</text>` +
+      `<text y="18" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="${palette.textMuted}">${escapeXml(ir.sheetHeader.subtitle)}</text>` +
       `</g>`
   );
 
   // 1. Nested Hierarchical Domains (outer to inner by depth)
-  if (showGroups && groups.length > 0) {
-    const visibleExpanded = groups
-      .filter((g) => !g.collapsed && scene.groupBounds.has(g.id))
-      .sort(
-        (a, b) =>
-          (scene.groupBounds.get(a.id)?.depth ?? 0) - (scene.groupBounds.get(b.id)?.depth ?? 0)
-      );
-
-    for (const g of visibleExpanded) {
-      const b = scene.groupBounds.get(g.id)!;
-      const strokeDash = b.depth === 0 ? '8 5' : '4 4';
-      const strokeW = b.depth === 0 ? 1.8 : 1.3;
-      parts.push(
-        `<g>` +
-          `<rect x="${b.minX.toFixed(1)}" y="${b.minY.toFixed(1)}" width="${b.width.toFixed(1)}" height="${b.height.toFixed(1)}" rx="10" fill="${palette.groupFill}" stroke="${palette.groupStroke}" stroke-width="${strokeW}" stroke-dasharray="${strokeDash}"/>` +
-          `<text x="${(b.minX + 12).toFixed(1)}" y="${(b.minY + 19).toFixed(1)}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="${palette.textMuted}">${escapeXml(g.title)}</text>` +
-          `</g>`
-      );
-    }
+  for (const g of ir.groups) {
+    const strokeDash = g.dashedPattern === 'major' ? '8 5' : '4 4';
+    parts.push(
+      `<g>` +
+        `<rect x="${g.minX.toFixed(1)}" y="${g.minY.toFixed(1)}" width="${g.width.toFixed(1)}" height="${g.height.toFixed(1)}" rx="10" fill="${palette.groupFill}" stroke="${palette.groupStroke}" stroke-width="${g.strokeWidth}" stroke-dasharray="${strokeDash}"/>` +
+        `<text x="${(g.minX + 12).toFixed(1)}" y="${(g.minY + 19).toFixed(1)}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" font-weight="600" fill="${palette.textMuted}">${escapeXml(g.title)}</text>` +
+        `</g>`
+    );
   }
 
-  // 2. Edges & optional SMIL animations (sorted bottom-to-top with Halo Casing moat)
-  const sampledSvgEdges = prepareSceneSampledEdges(scene, {
-    highlightedEdgeIds,
-    highlightedNodeIds,
-    activeAccentColor,
-    edgeRoutingMode,
-    themeMode,
-    animated,
-  });
-  const resolvedLabels = resolveSceneEdgeLabels(scene, sampledSvgEdges);
-
-  for (const entry of sampledSvgEdges) {
-    const {e, proj, sampled} = entry;
-
-    const opacity = proj.isDimmed ? 0.16 : 0.96;
-    const casingOpacity = proj.isDimmed ? 0.55 : 0.96;
-    const strokeW = proj.isHighlighted ? 2.6 : e.isAbstractDomainFlow ? 2.2 : 1.75;
-    const pathId = `svg-edge-${safeIdent(e.id, 'e')}`;
+  // 2. Edges & optional SMIL animations from IR
+  for (const edgeIr of ir.edges) {
+    const proj = edgeIr.projection;
+    const pathId = `svg-edge-${safeIdent(edgeIr.id, 'e')}`;
     const dashAttr = proj.strokePattern === 'dashed' ? ' stroke-dasharray="7 5"' : '';
     const dashAnimCls =
       animated && proj.strokePattern === 'dashed' && !proj.isDimmed ? ' class="edge-dash-anim"' : '';
 
     parts.push(
-      `<path d="${sampled.svgPathD}" fill="none" stroke="${palette.bg}" stroke-width="${(strokeW + 3.8).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${casingOpacity}"/>`
+      `<path d="${edgeIr.svgPathD}" fill="none" stroke="${palette.bg}" stroke-width="${(edgeIr.strokeWidth + 3.8).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${edgeIr.casingOpacity}"/>`
     );
     parts.push(
-      `<path id="${pathId}" d="${sampled.svgPathD}" fill="none" stroke="${proj.strokeColor}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${opacity}"${dashAttr}${dashAnimCls}/>`
+      `<path id="${pathId}" d="${edgeIr.svgPathD}" fill="none" stroke="${proj.strokeColor}" stroke-width="${edgeIr.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${edgeIr.opacity}"${dashAttr}${dashAnimCls}/>`
     );
 
-    // Arrowhead
-    if (sampled.points.length >= 2) {
-      const end = sampled.points[sampled.points.length - 1];
-      let prev = sampled.points[sampled.points.length - 2];
-      for (let i = sampled.points.length - 2; i >= 0; i--) {
-        if (Math.hypot(end.x - sampled.points[i].x, end.y - sampled.points[i].y) > 2) {
-          prev = sampled.points[i];
-          break;
-        }
-      }
-      const ang = Math.atan2(end.y - prev.y, end.x - prev.x);
-      const sz = proj.isHighlighted ? 9 : 7;
-      const a1 = ang - Math.PI / 6;
-      const a2 = ang + Math.PI / 6;
-      const p1x = (end.x - sz * Math.cos(a1)).toFixed(1);
-      const p1y = (end.y - sz * Math.sin(a1)).toFixed(1);
-      const p2x = (end.x - sz * Math.cos(a2)).toFixed(1);
-      const p2y = (end.y - sz * Math.sin(a2)).toFixed(1);
+    if (edgeIr.arrowhead) {
+      const {tip, leftWing, rightWing} = edgeIr.arrowhead;
       parts.push(
-        `<polygon points="${end.x.toFixed(1)},${end.y.toFixed(1)} ${p1x},${p1y} ${p2x},${p2y}" fill="${proj.strokeColor}" fill-opacity="${opacity}"/>`
+        `<polygon points="${tip.x.toFixed(1)},${tip.y.toFixed(1)} ${leftWing.x.toFixed(1)},${leftWing.y.toFixed(1)} ${rightWing.x.toFixed(1)},${rightWing.y.toFixed(1)}" fill="${proj.strokeColor}" fill-opacity="${edgeIr.opacity}"/>`
       );
     }
 
-    const resolvedLbl = resolvedLabels.get(e.id);
-    if (resolvedLbl && !proj.isDimmed) {
+    if (edgeIr.label && !proj.isDimmed) {
       parts.push(
-        `<text x="${resolvedLbl.x.toFixed(1)}" y="${(resolvedLbl.y + 3.5).toFixed(1)}" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="10.5" fill="${proj.isFeedback ? palette.feedbackText : palette.textMuted}" stroke="${palette.bg}" stroke-width="3.6" stroke-linejoin="round" paint-order="stroke">${escapeXml(resolvedLbl.text)}</text>`
+        `<text x="${edgeIr.label.x.toFixed(1)}" y="${(edgeIr.label.y + 3.5).toFixed(1)}" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="10.5" fill="${proj.isFeedback ? palette.feedbackText : palette.textMuted}" stroke="${palette.bg}" stroke-width="3.6" stroke-linejoin="round" paint-order="stroke">${escapeXml(edgeIr.label.text)}</text>`
       );
     }
 
-    // Dynamic SMIL particle pulse matching visual projection homomorphism
     if (animated && !proj.isDimmed && (!hasActiveHighlight || proj.isHighlighted)) {
       const particleColor = proj.isHighlighted ? activeAccentColor : proj.strokeColor;
       if (proj.strokePattern === 'solid') {
@@ -936,23 +482,22 @@ export function generateBlueprintSvg(opts: BlueprintVisualExportOptions): string
   }
 
   // 3. Collapsed Domain Capsules
-  for (const cg of scene.collapsed.collapsedGroups) {
+  for (const cg of ir.collapsedCapsules) {
     const x = cg.x - cg.width / 2;
     const y = cg.y - cg.height / 2;
     parts.push(
       `<g>` +
         `<rect x="${x}" y="${y}" width="${cg.width}" height="${cg.height}" rx="8" fill="${palette.nodeFill}" stroke="#2563eb" stroke-width="2"/>` +
-        `<text x="${cg.x}" y="${cg.y - 8}" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600" fill="${palette.textPrimary}">⊞ ${escapeXml(cg.group.title)}</text>` +
+        `<text x="${cg.x}" y="${cg.y - 8}" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600" fill="${palette.textPrimary}">⊞ ${escapeXml(cg.title)}</text>` +
         `<text x="${cg.x}" y="${cg.y + 14}" text-anchor="middle" font-family="ui-monospace, monospace" font-size="10" fill="${palette.textMuted}">${cg.memberCount} 节点 · ${cg.segmentCount} 字段</text>` +
         `</g>`
     );
   }
 
   // 4. Visible Nodes + Full Labels + Detailed Unclipped Bars & Full Unrolled Data Tables
-  for (const dn of scene.collapsed.visibleNodes) {
-    const isHi = highlightedNodeIds.has(dn.id);
-    const isDim = hasActiveHighlight && !isHi;
-    const alpha = isDim ? 0.2 : 1;
+  for (const dn of ir.nodes) {
+    const isHi = dn.isHighlighted;
+    const alpha = dn.isDimmed ? 0.2 : 1;
     const strokeCol = isHi ? activeAccentColor : palette.nodeStroke;
     const strokeW = isHi ? 2.4 : 1.75;
 
@@ -976,13 +521,13 @@ export function generateBlueprintSvg(opts: BlueprintVisualExportOptions): string
       );
     }
 
-    const att = scene.attachmentLayouts.get(dn.id);
-    const evalNode = report.nodeEvaluations[dn.id];
-    const upComp = dn.role === 'sink' ? scene.upstreamComputeBySinkId.get(dn.id) : undefined;
-    const upEval = upComp ? report.nodeEvaluations[upComp.id] : undefined;
+    const att = dn.attachment;
+    const evalNode = dn.evaluation;
+    const upComp = dn.upstreamCompute;
+    const upEval = dn.upstreamEvaluation;
+    const coords = dn.labelCoords;
 
-    if (att) {
-      const coords = resolveNodeLabelAndStackCoords(dn, att);
+    if (att && coords) {
       if (!att.isVerticalLabel) {
         parts.push(
           `<line x1="${coords.tickX1.toFixed(1)}" y1="${dn.y}" x2="${coords.tickX2.toFixed(1)}" y2="${dn.y}" stroke="${palette.tickLine}" stroke-width="1.2"/>`

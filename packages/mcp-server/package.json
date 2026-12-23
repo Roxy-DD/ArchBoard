@@ -1,0 +1,21 @@
+{
+  "name": "@archboard/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "archboard-mcp": "./src/bin.ts"
+  },
+  "exports": {
+    ".": "./src/server.ts"
+  },
+  "dependencies": {
+    "@archboard/engine-core": "*",
+    "@archboard/formal-spec": "*",
+    "@archboard/schema": "*"
+  },
+  "scripts": {
+    "start": "bun ./src/bin.ts",
+    "lint": "tsc --noEmit -p tsconfig.json"
+  }
+}

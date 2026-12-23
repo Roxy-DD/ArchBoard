@@ -17,6 +17,7 @@ import {
 import {computeLayoutAsync} from '../engine/workerClient';
 import {loadGraphFromIdb, saveGraphToIdbDebounced} from './idbPersistence';
 import type {
+  BackgroundMode,
   CanvasEdge,
   CanvasGroup,
   CanvasNode,
@@ -27,10 +28,12 @@ import type {
   InfoSegment,
   NodeLayoutOverride,
   NodeRole,
+  StoryStep,
   ThemeMode,
 } from '../types/canvas';
 
 const THEME_STORAGE_KEY = 'archboard_theme_v2';
+const BACKGROUND_STORAGE_KEY = 'archboard_bg_v1';
 
 export const UNIQUE_SEGMENT_PALETTE = [
   {fill: '#9333ea', border: '#6b21a8', name: '紫罗兰'},
@@ -54,6 +57,7 @@ interface PersistedGraph {
   edges: CanvasEdge[];
   segments: InfoSegment[];
   groups: CanvasGroup[];
+  stories?: StoryStep[];
 }
 
 function cloneProjectTemplate(tpl: ProjectTemplate): PersistedGraph {
@@ -69,6 +73,13 @@ function cloneProjectTemplate(tpl: ProjectTemplate): PersistedGraph {
     })),
     segments: tpl.segments.map((s) => ({...s})),
     groups: tpl.groups.map((g) => ({...g, nodeIds: [...g.nodeIds]})),
+    stories: tpl.stories
+      ? tpl.stories.map((st) => ({
+          ...st,
+          focusNodeIds: [...st.focusNodeIds],
+          focusEdgeIds: st.focusEdgeIds ? [...st.focusEdgeIds] : undefined,
+        }))
+      : [],
   };
 }
 
@@ -90,6 +101,7 @@ function clonePreset(preset: GraphPreset): PersistedGraph {
     })),
     segments: preset.segments.map((s) => ({...s})),
     groups: preset.groups.map((g) => ({...g, nodeIds: [...g.nodeIds]})),
+    stories: [],
   };
 }
 
@@ -114,11 +126,34 @@ function applyDocumentTheme(mode: ThemeMode) {
   }
 }
 
+function loadInitialBackgroundMode(): BackgroundMode {
+  if (typeof window === 'undefined') return 'grid';
+  try {
+    const saved = window.localStorage.getItem(BACKGROUND_STORAGE_KEY);
+    if (saved === 'grid' || saved === 'dots' || saved === 'blank') return saved;
+  } catch {
+    // ignore
+  }
+  return 'grid';
+}
+
+function persistBackgroundMode(mode: BackgroundMode) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(BACKGROUND_STORAGE_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
+
 let localMutationSeq = 0;
 
 function persistGraph(state: PersistedGraph) {
   localMutationSeq += 1;
-  saveGraphToIdbDebounced(state);
+  saveGraphToIdbDebounced({
+    ...state,
+    stories: state.stories ?? useArchStore.getState().stories,
+  });
 }
 
 function allocateUniqueColor(segments: InfoSegment[], preferredIndex = 0) {
@@ -177,8 +212,14 @@ export interface ArchStoreState {
   edges: CanvasEdge[];
   segments: InfoSegment[];
   groups: CanvasGroup[];
+  stories: StoryStep[];
+
+  storyActive: boolean;
+  storyStepIndex: number;
+  storyPlaying: boolean;
 
   themeMode: ThemeMode;
+  backgroundMode: BackgroundMode;
   displayMode: DisplayMode;
   edgeRoutingMode: EdgeRoutingMode;
   showGroups: boolean;
@@ -225,6 +266,7 @@ export interface ArchStoreState {
   markSaved: (fileName?: string) => void;
   setThemeMode: (mode: ThemeMode) => void;
   toggleThemeMode: () => void;
+  setBackgroundMode: (mode: BackgroundMode) => void;
   setDisplayMode: (mode: DisplayMode) => void;
   setEdgeRoutingMode: (mode: EdgeRoutingMode) => void;
   toggleShowGroups: () => void;
@@ -241,6 +283,13 @@ export interface ArchStoreState {
   triggerFitView: () => void;
   requestFocusNodes: (ids: string[], maxZoom?: number) => void;
   applyDiagnosticFix: (kind: DiagnosticFixKind, edgeId?: string) => void;
+
+  startStoryMode: (stepIndex?: number) => void;
+  stopStoryMode: () => void;
+  setStoryStepIndex: (stepIndex: number) => void;
+  nextStoryStep: () => void;
+  prevStoryStep: () => void;
+  toggleStoryPlaying: () => void;
 
   selectNode: (nodeId: string | null, additive?: boolean) => void;
   setSelectedNodeIds: (nodeIds: string[]) => void;
@@ -331,6 +380,7 @@ export interface ArchStoreState {
 }
 
 const initialTheme = loadInitialTheme();
+const initialBackgroundMode = loadInitialBackgroundMode();
 applyDocumentTheme(initialTheme);
 const initial = cloneProjectTemplate(createC4EnterpriseCleanProject());
 
@@ -345,8 +395,14 @@ export const useArchStore = create<ArchStoreState>()(
       edges: initial.edges,
       segments: initial.segments,
       groups: initial.groups,
+      stories: initial.stories ?? [],
+
+      storyActive: false,
+      storyStepIndex: 0,
+      storyPlaying: false,
 
       themeMode: initialTheme,
+      backgroundMode: initialBackgroundMode,
       displayMode: 'bars',
       edgeRoutingMode: 'bezier',
       showGroups: true,
@@ -396,6 +452,10 @@ export const useArchStore = create<ArchStoreState>()(
             edges: saved.edges!,
             segments: saved.segments!,
             groups: Array.isArray(saved.groups) ? saved.groups : [],
+            stories: Array.isArray(saved.stories) ? saved.stories : [],
+            storyActive: false,
+            storyStepIndex: 0,
+            storyPlaying: false,
             fitViewCounter: s.fitViewCounter + 1,
           }));
           useArchStore.temporal.getState().clear();
@@ -408,6 +468,10 @@ export const useArchStore = create<ArchStoreState>()(
         const blank = cloneProjectTemplate(createBlankProject());
         set((s) => ({
           ...blank,
+          stories: blank.stories ?? [],
+          storyActive: false,
+          storyStepIndex: 0,
+          storyPlaying: false,
           isDirty: false,
           selectedNodeId: null,
           selectedNodeIds: [],
@@ -439,6 +503,10 @@ export const useArchStore = create<ArchStoreState>()(
                   : clonePreset(GRAPH_PRESETS.find((p) => p.id === templateId) ?? GRAPH_PRESETS[0]);
         set((s) => ({
           ...next,
+          stories: next.stories ?? [],
+          storyActive: false,
+          storyStepIndex: 0,
+          storyPlaying: false,
           isDirty: false,
           selectedNodeId: null,
           selectedNodeIds: [],
@@ -499,6 +567,10 @@ export const useArchStore = create<ArchStoreState>()(
         applyDocumentTheme(next);
         set({themeMode: next});
       },
+      setBackgroundMode: (mode) => {
+        persistBackgroundMode(mode);
+        set({backgroundMode: mode});
+      },
       setDisplayMode: (mode) => set({displayMode: mode}),
       setEdgeRoutingMode: (mode) => set({edgeRoutingMode: mode}),
       toggleShowGroups: () => set((s) => ({showGroups: !s.showGroups})),
@@ -517,7 +589,11 @@ export const useArchStore = create<ArchStoreState>()(
             nonce: (s.exportModalTarget?.nonce ?? 0) + 1,
           },
         })),
-      setDiagnosticsOpen: (open) => set({isDiagnosticsOpen: open}),
+      setDiagnosticsOpen: (open) =>
+        set((s) => ({
+          isDiagnosticsOpen: open,
+          ...(open && s.storyActive ? {storyActive: false, storyPlaying: false} : {}),
+        })),
       setHelpOpen: (open) => set({isHelpOpen: open}),
       setInspectorCollapsed: (collapsed) => set({isInspectorCollapsed: collapsed}),
       setPendingSinkConvertNodeId: (nodeId) => set({pendingSinkConvertNodeId: nodeId}),
@@ -530,6 +606,92 @@ export const useArchStore = create<ArchStoreState>()(
             nonce: (s.focusNodesRequest?.nonce ?? 0) + 1,
           },
         })),
+
+      startStoryMode: (stepIndex = 0) => {
+        const s = get();
+        if (s.stories.length === 0) return;
+        const clamped = Math.max(0, Math.min(s.stories.length - 1, stepIndex));
+        const step = s.stories[clamped];
+        set((prev) => ({
+          storyActive: true,
+          storyStepIndex: clamped,
+          storyPlaying: false,
+          isDiagnosticsOpen: false,
+          selectedNodeId: null,
+          selectedNodeIds: [],
+          selectedEdgeId: null,
+          selectedGroupId: null,
+          selectedSegmentId: null,
+          selectedCompositeTarget: null,
+          focusNodesRequest:
+            step.focusNodeIds.length > 0
+              ? {
+                  ids: step.focusNodeIds,
+                  maxZoom: step.cameraZoom ?? 0.96,
+                  nonce: (prev.focusNodesRequest?.nonce ?? 0) + 1,
+                }
+              : prev.focusNodesRequest,
+        }));
+      },
+
+      stopStoryMode: () =>
+        set((prev) => ({
+          storyActive: false,
+          storyPlaying: false,
+          fitViewCounter: prev.fitViewCounter + 1,
+        })),
+
+      setStoryStepIndex: (stepIndex) => {
+        const s = get();
+        if (s.stories.length === 0) return;
+        const clamped = Math.max(0, Math.min(s.stories.length - 1, stepIndex));
+        const step = s.stories[clamped];
+        set((prev) => ({
+          storyActive: true,
+          isDiagnosticsOpen: false,
+          storyStepIndex: clamped,
+          focusNodesRequest:
+            step.focusNodeIds.length > 0
+              ? {
+                  ids: step.focusNodeIds,
+                  maxZoom: step.cameraZoom ?? 0.96,
+                  nonce: (prev.focusNodesRequest?.nonce ?? 0) + 1,
+                }
+              : prev.focusNodesRequest,
+        }));
+      },
+
+      nextStoryStep: () => {
+        const s = get();
+        if (s.stories.length === 0) return;
+        const nextIdx = s.storyStepIndex + 1;
+        if (nextIdx >= s.stories.length) {
+          set({storyPlaying: false});
+          return;
+        }
+        get().setStoryStepIndex(nextIdx);
+      },
+
+      prevStoryStep: () => {
+        const s = get();
+        if (s.stories.length === 0) return;
+        const prevIdx = Math.max(0, s.storyStepIndex - 1);
+        get().setStoryStepIndex(prevIdx);
+      },
+
+      toggleStoryPlaying: () => {
+        const s = get();
+        if (s.stories.length === 0) return;
+        if (!s.storyActive) {
+          get().startStoryMode(0);
+          set({storyPlaying: true});
+          return;
+        }
+        if (s.storyStepIndex >= s.stories.length - 1 && !s.storyPlaying) {
+          get().setStoryStepIndex(0);
+        }
+        set((prev) => ({storyPlaying: !prev.storyPlaying}));
+      },
 
       applyDiagnosticFix: (kind, edgeId) => {
         const state = get();
@@ -1527,7 +1689,7 @@ export const useArchStore = create<ArchStoreState>()(
       },
 
       exportJson: () => {
-        const {projectName, nodes, edges, segments, groups} = get();
+        const {projectName, nodes, edges, segments, groups, stories} = get();
         return JSON.stringify(
           {
             schema: 'archboard/v2',
@@ -1537,6 +1699,7 @@ export const useArchStore = create<ArchStoreState>()(
             edges,
             segments,
             groups,
+            ...(stories.length > 0 ? {stories} : {}),
           },
           null,
           2
@@ -1565,9 +1728,14 @@ export const useArchStore = create<ArchStoreState>()(
             edges: parsed.edges,
             segments: parsed.segments,
             groups: Array.isArray(parsed.groups) ? parsed.groups : [],
+            stories: Array.isArray(parsed.stories) ? parsed.stories : [],
           };
           set((s) => ({
             ...next,
+            stories: next.stories ?? [],
+            storyActive: false,
+            storyStepIndex: 0,
+            storyPlaying: false,
             isDirty: false,
             selectedNodeId: null,
             selectedNodeIds: [],

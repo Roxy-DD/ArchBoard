@@ -1,0 +1,15 @@
+{
+  "name": "@archboard/formal-spec",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@archboard/schema": "*"
+  },
+  "scripts": {
+    "lint": "tsc --noEmit -p tsconfig.json"
+  }
+}

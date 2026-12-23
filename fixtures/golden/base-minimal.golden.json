@@ -1,0 +1,160 @@
+{
+  "schema": "archboard/golden-v1",
+  "templateId": "base-minimal",
+  "document": {
+    "schema": "archboard/v2",
+    "projectName": "minimal-flow.arch.json",
+    "nodes": [
+      {
+        "id": "node-a",
+        "name": "A",
+        "subtitle": "产生节点",
+        "shape": "circle",
+        "role": "source",
+        "x": -110,
+        "y": -175,
+        "width": 88,
+        "height": 88,
+        "labelSide": "left",
+        "barSide": "left"
+      },
+      {
+        "id": "node-b",
+        "name": "B",
+        "subtitle": "产生节点",
+        "shape": "circle",
+        "role": "source",
+        "x": 110,
+        "y": -175,
+        "width": 88,
+        "height": 88,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "node-c",
+        "name": "C",
+        "subtitle": "计算节点",
+        "shape": "diamond",
+        "role": "compute",
+        "x": 0,
+        "y": 0,
+        "width": 108,
+        "height": 108,
+        "labelSide": "right",
+        "barSide": "right"
+      },
+      {
+        "id": "node-d",
+        "name": "D",
+        "subtitle": "结束节点",
+        "shape": "square",
+        "role": "sink",
+        "x": 0,
+        "y": 175,
+        "width": 84,
+        "height": 84,
+        "labelSide": "right",
+        "barSide": "right"
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-a-c",
+        "sourceId": "node-a",
+        "targetId": "node-c",
+        "isFeedback": false
+      },
+      {
+        "id": "edge-b-c",
+        "sourceId": "node-b",
+        "targetId": "node-c",
+        "isFeedback": false
+      },
+      {
+        "id": "edge-c-d",
+        "sourceId": "node-c",
+        "targetId": "node-d",
+        "isFeedback": false
+      }
+    ],
+    "segments": [
+      {
+        "id": "seg-a",
+        "originNodeId": "node-a",
+        "name": "A 信息段",
+        "shortLabel": "A",
+        "fieldKey": "info_a",
+        "fieldType": "SourceBlock",
+        "length": 168,
+        "fillColor": "#9333ea",
+        "borderColor": "#6b21a8"
+      },
+      {
+        "id": "seg-b",
+        "originNodeId": "node-b",
+        "name": "B 信息段",
+        "shortLabel": "B",
+        "fieldKey": "info_b",
+        "fieldType": "SourceBlock",
+        "length": 108,
+        "fillColor": "#f97316",
+        "borderColor": "#c2410c"
+      },
+      {
+        "id": "seg-c",
+        "originNodeId": "node-c",
+        "name": "C 独立信息量",
+        "shortLabel": "C",
+        "fieldKey": "meta_c",
+        "fieldType": "Derived",
+        "length": 44,
+        "fillColor": "#9e3b2b",
+        "borderColor": "#6e2418"
+      }
+    ],
+    "groups": []
+  },
+  "expectedReport": {
+    "allPassed": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "diagnosticCodes": [],
+    "checkIdsPassed": [
+      "inv-structural-ids",
+      "inv-color-unique",
+      "inv-forward-dag",
+      "inv-sink-zero",
+      "inv-filter-routing",
+      "inv-conservation",
+      "inv-termination",
+      "inv-visual-homomorphism",
+      "inv-domain-hierarchy",
+      "inv-abstract-homomorphism"
+    ],
+    "checkIdsFailed": [],
+    "nodeCount": 4,
+    "edgeCount": 3,
+    "segmentCount": 3
+  },
+  "expectedSceneMetrics": {
+    "bezier": {
+      "nodeCount": 4,
+      "edgeCount": 3,
+      "segmentCount": 3,
+      "crossingPairCount": 0,
+      "labelOverlapCount": 0,
+      "width": 1468,
+      "height": 664
+    },
+    "orthogonal": {
+      "nodeCount": 4,
+      "edgeCount": 3,
+      "segmentCount": 3,
+      "crossingPairCount": 0,
+      "labelOverlapCount": 0,
+      "width": 1468,
+      "height": 664
+    }
+  }
+}

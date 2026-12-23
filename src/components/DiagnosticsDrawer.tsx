@@ -106,11 +106,11 @@ export function DiagnosticsDrawer({report}: DiagnosticsDrawerProps) {
   return (
     <section
       aria-label="架构诊断告警台"
-      className="pointer-events-auto absolute bottom-11 left-16 z-20 flex max-h-[380px] w-[460px] max-w-[calc(100vw-5rem)] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white/95 shadow-lg backdrop-blur-sm dark:border-slate-700 dark:bg-[#111a27]/95"
+      className="pointer-events-auto absolute bottom-3 left-3 z-20 flex max-h-[380px] w-[min(460px,calc(100%-1.5rem))] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white/95 shadow-lg backdrop-blur-sm transition-all duration-150 sm:bottom-11 sm:left-16 sm:w-[min(460px,calc(100%-5rem))] md:group-data-[inspector-expanded=true]/workspace:w-[min(440px,calc(100%-460px))] max-md:group-data-[inspector-expanded=true]/workspace:bottom-[54vh] max-md:group-data-[inspector-expanded=true]/workspace:max-h-[30vh] dark:border-slate-700 dark:bg-[#111a27]/95"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-3.5 py-2.5 dark:border-slate-700/80">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           {errors.length > 0 ? (
             <OctagonAlert className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
           ) : warnings.length > 0 ? (
@@ -118,10 +118,10 @@ export function DiagnosticsDrawer({report}: DiagnosticsDrawerProps) {
           ) : (
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
           )}
-          <span className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+          <span className="truncate text-[13px] font-semibold text-slate-900 dark:text-slate-100">
             拓扑与语义诊断台
           </span>
-          <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+          <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
             {errors.length} 错误 · {warnings.length} 警告
           </span>
         </div>
@@ -129,10 +129,10 @@ export function DiagnosticsDrawer({report}: DiagnosticsDrawerProps) {
         <button
           type="button"
           onClick={() => setDiagnosticsOpen(false)}
-          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
+          className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
           aria-label="收起诊断台"
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="h-4 w-4" />
         </button>
       </div>
 
@@ -219,36 +219,34 @@ export function DiagnosticsDrawer({report}: DiagnosticsDrawerProps) {
             proofTrace.violated.map((item) => {
               const firstFixable = item.diagnostics.find((d) => Boolean(d.fixAction));
               return (
-                <div key={item.key} className="space-y-1.5 px-3.5 py-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded bg-rose-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-800 dark:bg-rose-950/70 dark:text-rose-300">
-                          {item.theoremCode}
+                <div key={item.key} className="space-y-2 px-3.5 py-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-rose-700 dark:text-rose-400">
+                        {item.theoremCode}
+                      </span>
+                      <span className="text-[12.5px] font-semibold text-slate-900 dark:text-slate-100">
+                        {item.title}
+                      </span>
+                      {item.diagnostics.length > 1 && (
+                        <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                          · {item.diagnostics.length} 处违例
                         </span>
-                        <span className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
-                          {item.title}
-                        </span>
-                        {item.diagnostics.length > 1 && (
-                          <span className="font-mono text-[10px] text-rose-600 tabular-nums dark:text-rose-400">
-                            ×{item.diagnostics.length} 处违例
-                          </span>
-                        )}
-                      </div>
-                      <div className="rounded border border-slate-200/80 bg-slate-50 px-2 py-1 font-mono text-[10px] text-slate-700 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300">
-                        {item.axiomClause}
-                      </div>
+                      )}
+                    </div>
+                    <div className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      {item.axiomClause}
                     </div>
                   </div>
 
                   {item.diagnostics.length > 0 && (
-                    <ul className="space-y-0.5 pl-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                    <ul className="space-y-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
                       {item.diagnostics.slice(0, 2).map((d) => (
                         <li key={d.id} className="truncate">
-                          <span className="font-mono text-[10px] text-slate-500 dark:text-slate-500">
-                            [{d.code}]
+                          <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">
+                            {d.code}
                           </span>{' '}
-                          {d.title}
+                          · {d.title}
                         </li>
                       ))}
                       {item.diagnostics.length > 2 && (
@@ -259,39 +257,42 @@ export function DiagnosticsDrawer({report}: DiagnosticsDrawerProps) {
                     </ul>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
-                    {(item.nodeIds.length > 0 ||
-                      item.edgeIds.length > 0 ||
-                      item.groupIds.length > 0) && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleLocateTarget(item.nodeIds, item.edgeIds, item.groupIds)
-                        }
-                        className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                      >
-                        <LocateFixed className="h-3 w-3" />
-                        定位违例图元
-                      </button>
-                    )}
-                    {firstFixable && item.diagnostics.length === 1 && (
-                      <button
-                        type="button"
-                        onClick={() => void handleFix(firstFixable)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded bg-rose-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-400"
-                      >
-                        <Wrench className="h-3 w-3" />
-                        {firstFixable.fixAction!.label}
-                      </button>
-                    )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <button
                       type="button"
                       onClick={() => openFormalSpecAt(item.leanSymbol, 'lean4')}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                      className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-sky-700 hover:underline dark:text-sky-400"
                     >
                       <ExternalLink className="h-3 w-3" />
-                      跳转形式化定义 (L{item.lineNumber})
+                      形式化定义 (L{item.lineNumber})
                     </button>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(item.nodeIds.length > 0 ||
+                        item.edgeIds.length > 0 ||
+                        item.groupIds.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleLocateTarget(item.nodeIds, item.edgeIds, item.groupIds)
+                          }
+                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        >
+                          <LocateFixed className="h-3 w-3" />
+                          定位图元
+                        </button>
+                      )}
+                      {firstFixable && item.diagnostics.length === 1 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleFix(firstFixable)}
+                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded bg-rose-600 px-2.5 text-[11px] font-medium text-white hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-400"
+                        >
+                          <Wrench className="h-3 w-3" />
+                          {firstFixable.fixAction!.label}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -341,32 +342,30 @@ export function DiagnosticsDrawer({report}: DiagnosticsDrawerProps) {
               const isErr = d.severity === 'error';
               return (
                 <div key={d.id} className="space-y-1.5 px-3.5 py-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-start gap-2">
-                      {isErr ? (
-                        <OctagonAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
-                      ) : (
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                      )}
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                              isErr
-                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
-                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
-                            }`}
-                          >
-                            {d.code}
-                          </span>
-                          <span className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
-                            {d.title}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-                          {d.detail}
-                        </p>
+                  <div className="flex items-start gap-2">
+                    {isErr ? (
+                      <OctagonAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+                    ) : (
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span
+                          className={`font-mono text-[10.5px] font-semibold ${
+                            isErr
+                              ? 'text-rose-700 dark:text-rose-400'
+                              : 'text-amber-700 dark:text-amber-400'
+                          }`}
+                        >
+                          {d.code}
+                        </span>
+                        <span className="text-[12px] font-semibold text-slate-900 dark:text-slate-100">
+                          {d.title}
+                        </span>
                       </div>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                        {d.detail}
+                      </p>
                     </div>
                   </div>
 
@@ -376,7 +375,7 @@ export function DiagnosticsDrawer({report}: DiagnosticsDrawerProps) {
                       <button
                         type="button"
                         onClick={() => handleLocate(d)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                       >
                         <LocateFixed className="h-3 w-3" />
                         定位问题图元
@@ -386,7 +385,7 @@ export function DiagnosticsDrawer({report}: DiagnosticsDrawerProps) {
                       <button
                         type="button"
                         onClick={() => void handleFix(d)}
-                        className={`inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                        className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded px-2.5 text-[11px] font-medium whitespace-nowrap ${
                           isErr
                             ? 'bg-rose-600 text-white hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-400'
                             : 'bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400'

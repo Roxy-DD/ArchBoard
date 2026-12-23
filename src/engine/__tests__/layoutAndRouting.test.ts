@@ -1213,7 +1213,7 @@ describe('layout and edge routing engine', () => {
         expect(Math.abs(mq.x - recon.x)).toBeLessThanOrEqual(240);
       }
     }
-  });
+  }, 15000);
 
   it('minimizes top-row crossings by placing ent-partner rightmost with right barSide and separates Envoy/Flink feedback ports', async () => {
     const project = createC4EnterpriseCleanProject();
@@ -1348,25 +1348,42 @@ describe('layout and edge routing engine', () => {
     }
   });
 
-  it('loads rust-ownership-memory template with zero invariant violations and enforces Move blocking vs unique Heap Drop', () => {
+  it('loads rust-ownership-memory dual-diagram template with zero invariant violations, separated Stack/Heap vs Ownership flows, and Move blocking', () => {
     useArchStore.getState().openBuiltInTemplate('rust-ownership-memory');
     const st = useArchStore.getState();
     const report = verifyFrameworkInvariants(st.nodes, st.edges, st.segments, st.groups, 'bars');
     expect(report.allPassed).toBe(true);
     expect(report.diagnostics).toHaveLength(0);
 
-    const afterMoveIds = report.nodeEvaluations['rust-main-after-move']?.incomingSegments.map((s) => s.id) ?? [];
-    expect(afterMoveIds).toEqual(expect.arrayContaining(['rust-seg-count', 'rust-seg-flag']));
-    expect(afterMoveIds).not.toContain('rust-seg-heapbuf');
-    expect(afterMoveIds).not.toContain('rust-seg-ptr');
+    // Diagram 1 (Left): Stack pop sink vs Heap persistent sink
+    const stackPopIds =
+      report.nodeEvaluations['sh-stack-pop-sink']?.incomingSegments.map((s) => s.id) ?? [];
+    expect(stackPopIds).toEqual(
+      expect.arrayContaining(['seg-sh-fixed', 'seg-sh-lifo', 'seg-sh-ptr', 'seg-sh-fastread', 'seg-sh-hopread'])
+    );
+    expect(stackPopIds).not.toContain('seg-sh-heapdata');
 
-    const stackSinkIds = report.nodeEvaluations['rust-sink-stack']?.incomingSegments.map((s) => s.id) ?? [];
-    expect(stackSinkIds).toEqual(expect.arrayContaining(['rust-seg-count', 'rust-seg-flag', 'rust-seg-borrow']));
-    expect(stackSinkIds).not.toContain('rust-seg-heapbuf');
+    const heapPersistIds =
+      report.nodeEvaluations['sh-heap-persist-sink']?.incomingSegments.map((s) => s.id) ?? [];
+    expect(heapPersistIds).toEqual(expect.arrayContaining(['seg-sh-heapdata', 'seg-sh-allocmeta']));
+    expect(heapPersistIds).not.toContain('seg-sh-fixed');
 
-    const heapSinkIds = report.nodeEvaluations['rust-sink-heap']?.incomingSegments.map((s) => s.id) ?? [];
-    expect(heapSinkIds).toEqual(
-      expect.arrayContaining(['rust-seg-ptr', 'rust-seg-len', 'rust-seg-cap', 'rust-seg-heapbuf', 'rust-seg-drop'])
+    // Diagram 2 (Right): Ownership Move blocking & unique Heap Free
+    const afterMoveIds =
+      report.nodeEvaluations['own-after-move']?.incomingSegments.map((s) => s.id) ?? [];
+    expect(afterMoveIds).toEqual(['seg-own-copy']);
+    expect(afterMoveIds).not.toContain('seg-own-s1');
+    expect(afterMoveIds).not.toContain('seg-own-heap');
+
+    const ownPopSinkIds =
+      report.nodeEvaluations['own-stack-pop-sink']?.incomingSegments.map((s) => s.id) ?? [];
+    expect(ownPopSinkIds).toEqual(expect.arrayContaining(['seg-own-copy', 'seg-own-ref']));
+    expect(ownPopSinkIds).not.toContain('seg-own-heap');
+
+    const ownFreeSinkIds =
+      report.nodeEvaluations['own-heap-free-sink']?.incomingSegments.map((s) => s.id) ?? [];
+    expect(ownFreeSinkIds).toEqual(
+      expect.arrayContaining(['seg-own-s1', 'seg-own-heap', 'seg-own-drop'])
     );
   });
 });

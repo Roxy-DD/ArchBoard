@@ -16,6 +16,7 @@ export * from './visualFootprint';
 export * from './edgeGeometry';
 export * from './elkLayout';
 export * from './traceLayout';
+export * from './sceneIr';
 export * from './codeExport';
 export * from '../formal/leanTheoremRefs';
 export {LEAN4_FORMAL_SPEC} from '../formal/lean4Spec';
@@ -34,6 +35,7 @@ export {
 
 import type {
   ArchProjectDocument,
+  BackgroundMode,
   CanvasEdge,
   CanvasGroup,
   CanvasNode,
@@ -134,6 +136,16 @@ export function parseArchProjectJson(raw: string): ParseArchProjectResult {
   }
 
   const groups = Array.isArray(parsed.groups) ? (parsed.groups as CanvasGroup[]) : [];
+  const stories = Array.isArray(parsed.stories)
+    ? parsed.stories.filter(
+        (st): st is NonNullable<ArchProjectDocument['stories']>[number] =>
+          isRecord(st) &&
+          typeof st.id === 'string' &&
+          typeof st.title === 'string' &&
+          typeof st.narrative === 'string' &&
+          Array.isArray(st.focusNodeIds)
+      )
+    : undefined;
   const projectName =
     typeof parsed.projectName === 'string' && parsed.projectName.trim().length > 0
       ? parsed.projectName.trim()
@@ -149,6 +161,7 @@ export function parseArchProjectJson(raw: string): ParseArchProjectResult {
       edges: parsed.edges as CanvasEdge[],
       segments: parsed.segments as InfoSegment[],
       groups,
+      ...(stories && stories.length > 0 ? {stories} : {}),
     },
   };
 }
@@ -165,6 +178,7 @@ export function serializeArchProjectJson(doc: ArchProjectDocument, pretty = true
     edges: doc.edges,
     segments: doc.segments,
     groups: doc.groups,
+    ...(doc.stories && doc.stories.length > 0 ? {stories: doc.stories} : {}),
   };
   return JSON.stringify(canonical, null, pretty ? 2 : 0);
 }
@@ -194,6 +208,7 @@ export interface HeadlessExportOptions {
   displayMode?: ExportPresentationMode;
   edgeRoutingMode?: EdgeRoutingMode;
   themeMode?: ThemeMode;
+  backgroundMode?: BackgroundMode;
   unclipped?: boolean;
   preserveUserRoutes?: boolean;
   applyEdgeClearance?: boolean;
@@ -225,6 +240,7 @@ export async function runHeadlessExportPipeline(
   const displayMode: ExportPresentationMode = options.displayMode ?? 'bars';
   const edgeRoutingMode: EdgeRoutingMode = options.edgeRoutingMode ?? 'bezier';
   const themeMode: ThemeMode = options.themeMode ?? 'light';
+  const backgroundMode: BackgroundMode = options.backgroundMode ?? 'grid';
   const unclipped = options.unclipped ?? true;
   const preserveUserRoutes = options.preserveUserRoutes ?? true;
   const showGroups = options.showGroups ?? true;
@@ -287,6 +303,7 @@ export async function runHeadlessExportPipeline(
     groups: doc.groups,
     report,
     themeMode,
+    backgroundMode,
     edgeRoutingMode,
     displayMode,
     unclipped,

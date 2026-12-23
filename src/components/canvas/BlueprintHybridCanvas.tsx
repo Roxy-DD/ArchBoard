@@ -223,6 +223,8 @@ function getBlueprintThemeColors(theme: ThemeMode) {
       canvasBg: 0x0b111a,
       minorGrid: 0x131e2e,
       majorGrid: 0x1d2e45,
+      dotMinor: 0x263850,
+      dotMajor: 0x385275,
       nodeFill: 0x111a27,
       nodeSelectedFill: 0x0c243d,
       nodeStroke: 0xcbd5e1,
@@ -242,6 +244,8 @@ function getBlueprintThemeColors(theme: ThemeMode) {
     canvasBg: 0xf7f8fa,
     minorGrid: 0xe5e9f0,
     majorGrid: 0xd0d9e6,
+    dotMinor: 0xcbd5e1,
+    dotMajor: 0x94a3b8,
     nodeFill: 0xffffff,
     nodeSelectedFill: 0xeff6ff,
     nodeStroke: 0x0f172a,
@@ -271,6 +275,7 @@ export function BlueprintHybridCanvas() {
   const segments = useArchStore((s) => s.segments);
   const groups = useArchStore((s) => s.groups);
   const themeMode = useArchStore((s) => s.themeMode);
+  const backgroundMode = useArchStore((s) => s.backgroundMode);
   const displayMode = useArchStore((s) => s.displayMode);
   const edgeRoutingMode = useArchStore((s) => s.edgeRoutingMode);
   const showGroups = useArchStore((s) => s.showGroups);
@@ -309,7 +314,6 @@ export function BlueprintHybridCanvas() {
   const toggleGroupCollapsed = useArchStore((s) => s.toggleGroupCollapsed);
   const deleteGroup = useArchStore((s) => s.deleteGroup);
   const convertNodeRole = useArchStore((s) => s.convertNodeRole);
-  const isInspectorCollapsed = useArchStore((s) => s.isInspectorCollapsed);
   const setInspectorCollapsed = useArchStore((s) => s.setInspectorCollapsed);
   const setPendingSinkConvertNodeId = useArchStore((s) => s.setPendingSinkConvertNodeId);
 
@@ -683,6 +687,7 @@ export function BlueprintHybridCanvas() {
     spatialData,
     footprints,
     themeMode,
+    backgroundMode,
     displayMode,
     edgeRoutingMode,
     showGroups,
@@ -718,6 +723,7 @@ export function BlueprintHybridCanvas() {
     spatialData,
     footprints,
     themeMode,
+    backgroundMode,
     displayMode,
     edgeRoutingMode,
     showGroups,
@@ -770,11 +776,16 @@ export function BlueprintHybridCanvas() {
     const w = host.clientWidth || 1200;
     const h = host.clientHeight || 800;
     const {cam} = refs;
-    const colors = getBlueprintThemeColors(latestRef.current.themeMode);
+    const {themeMode: curTheme, backgroundMode: bgMode} = latestRef.current;
+    const colors = getBlueprintThemeColors(curTheme);
 
     gfx.clear();
 
-    // Adaptive blueprint grid step when zoomed far out
+    if (bgMode === 'blank') {
+      return;
+    }
+
+    // Adaptive blueprint grid/dot step when zoomed far out
     const minorStepWorld = cam.zoom < 0.22 ? 240 : cam.zoom < 0.45 ? 120 : 24;
     const majorStepWorld = minorStepWorld * 5;
 
@@ -783,7 +794,36 @@ export function BlueprintHybridCanvas() {
     const minWY = -cam.y / cam.zoom;
     const maxWY = (h - cam.y) / cam.zoom;
 
-    // Minor grid lines (skip if lines would be tighter than 8px on screen)
+    if (bgMode === 'dots') {
+      if (minorStepWorld * cam.zoom >= 10) {
+        const startX = Math.floor(minWX / minorStepWorld) * minorStepWorld;
+        const startY = Math.floor(minWY / minorStepWorld) * minorStepWorld;
+        const minorR = Math.max(1.0, Math.min(1.6, 1.25 * Math.sqrt(cam.zoom)));
+        for (let wy = startY; wy <= maxWY; wy += minorStepWorld) {
+          const sy = cam.y + wy * cam.zoom;
+          for (let wx = startX; wx <= maxWX; wx += minorStepWorld) {
+            const sx = cam.x + wx * cam.zoom;
+            gfx.circle(sx, sy, minorR);
+          }
+        }
+        gfx.fill({color: colors.dotMinor, alpha: 0.85});
+      }
+
+      const startMX = Math.floor(minWX / majorStepWorld) * majorStepWorld;
+      const startMY = Math.floor(minWY / majorStepWorld) * majorStepWorld;
+      const majorR = Math.max(1.35, Math.min(2.2, 1.7 * Math.sqrt(cam.zoom)));
+      for (let wy = startMY; wy <= maxWY; wy += majorStepWorld) {
+        const sy = cam.y + wy * cam.zoom;
+        for (let wx = startMX; wx <= maxWX; wx += majorStepWorld) {
+          const sx = cam.x + wx * cam.zoom;
+          gfx.circle(sx, sy, majorR);
+        }
+      }
+      gfx.fill({color: colors.dotMajor, alpha: 0.92});
+      return;
+    }
+
+    // Minor grid lines (skip if lines would be tighter than 9px on screen)
     if (minorStepWorld * cam.zoom >= 9) {
       const startX = Math.floor(minWX / minorStepWorld) * minorStepWorld;
       const startY = Math.floor(minWY / minorStepWorld) * minorStepWorld;
@@ -2363,6 +2403,7 @@ export function BlueprintHybridCanvas() {
     footprints,
     report,
     themeMode,
+    backgroundMode,
     displayMode,
     edgeRoutingMode,
     showGroups,
@@ -2460,10 +2501,12 @@ export function BlueprintHybridCanvas() {
     fitCameraToNodes(focusNodesRequest.ids, focusNodesRequest.maxZoom ?? 1.25);
   }, [focusNodesRequest, fitCameraToNodes]);
 
-  // Esc key cancels creation, box selection, or connecting mode
+  // Esc key cancels creation, box selection, or connecting mode (unless a modal is open)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        const s = useArchStore.getState();
+        if (s.isCommandOpen || s.isHelpOpen || s.isExportOpen) return;
         if (activeTool !== 'select') setActiveTool('select');
         if (connectingFromNodeId) setConnectingFromNodeId(null);
       }
@@ -4312,16 +4355,6 @@ export function BlueprintHybridCanvas() {
     edgeHandleDragRevision,
   ]);
 
-  const hasInspectorOpen = useArchStore(
-    (s) =>
-      s.selectedNodeId !== null ||
-      s.selectedNodeIds.length > 1 ||
-      s.selectedGroupId !== null ||
-      s.selectedEdgeId !== null ||
-      s.selectedSegmentId !== null ||
-      s.selectedCompositeTarget !== null
-  );
-
   const lodDisplayText =
     lodLabel === 'macro'
       ? '宏观全览 LOD'
@@ -4416,6 +4449,7 @@ export function BlueprintHybridCanvas() {
                         transform: `translate(-50%, -50%) scale(${handleInvScale})`,
                       }}
                       title="拖拽调整起点附着位置（左/右/上/下），或拖到其他源节点重连"
+                      aria-label="调整连线起点附着位置或重连"
                       className="pointer-events-auto group absolute z-30 flex h-7 w-7 cursor-crosshair items-center justify-center rounded-full"
                     >
                       <span className="h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-600 shadow-sm transition-transform group-hover:scale-125 dark:border-slate-900 dark:bg-emerald-400" />
@@ -4440,6 +4474,7 @@ export function BlueprintHybridCanvas() {
                         transform: `translate(-50%, -50%) scale(${handleInvScale})`,
                       }}
                       title="拖拽调整箭头附着位置（左/右/上/下），或拖到其他目标节点 / 子域重连"
+                      aria-label="调整连线终点附着位置或重连"
                       className="pointer-events-auto group absolute z-30 flex h-7 w-7 cursor-crosshair items-center justify-center rounded-full"
                     >
                       <span className="h-4 w-4 rounded-full border-2 border-white bg-amber-500 shadow-sm transition-transform group-hover:scale-125 dark:border-slate-900 dark:bg-amber-400" />
@@ -4492,6 +4527,7 @@ export function BlueprintHybridCanvas() {
                                 ? '拖拽调整折点位置（自动对齐吸附） · 双击或右键移除'
                                 : '拖拽向该边插入手动弯折点'
                             }
+                            aria-label={isWaypoint ? '调整或移除连线折点' : '插入连线折点'}
                             className="pointer-events-auto group absolute z-30 flex h-7 w-7 cursor-move items-center justify-center rounded-full"
                           >
                             <span
@@ -4509,10 +4545,12 @@ export function BlueprintHybridCanvas() {
               })()}
           </div>
 
-          {/* Active placement or live connect / edge-reconnect snap prompt */}
+          {/* Active placement or live connect / edge-reconnect snap prompt (safely below top toolbar) */}
           {(activeTool !== 'select' || connectingFromNodeId || connectPreview) && (
             <div
-              className={`pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-md border px-3.5 py-1.5 text-[12px] font-medium shadow-xs backdrop-blur-sm transition-colors ${
+              role="status"
+              aria-live="polite"
+              className={`pointer-events-none absolute left-1/2 top-16 z-20 max-w-[min(560px,calc(100%-2rem))] -translate-x-1/2 rounded-md border px-3.5 py-1.5 text-center text-[12px] leading-snug font-medium shadow-xs backdrop-blur-sm transition-colors md:group-data-[inspector-expanded=true]/workspace:left-[calc(36px+(100%-412px)/2)] md:group-data-[inspector-expanded=true]/workspace:max-w-[min(520px,calc(100%-440px))] ${
                 connectPreview?.kind === 'duplicate'
                   ? 'border-rose-300 bg-rose-50/95 text-rose-800 dark:border-rose-800 dark:bg-rose-950/95 dark:text-rose-200'
                   : connectPreview?.kind === 'self_loop' ||
@@ -4556,11 +4594,10 @@ export function BlueprintHybridCanvas() {
 
           {/* CAD Blueprint Zoom Controls & Coordinate Readout */}
           <div
-            className="pointer-events-auto absolute bottom-3.5 z-20 flex items-center gap-2 transition-all duration-150"
-            style={{right: hasInspectorOpen && !isInspectorCollapsed ? 384 : 16}}
+            className="pointer-events-auto absolute bottom-3.5 right-4 z-20 flex items-center gap-2 transition-all duration-150 md:group-data-[inspector-expanded=true]/workspace:right-[384px] max-md:group-data-[inspector-expanded=true]/workspace:hidden"
             onPointerDown={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-2 rounded-md border border-slate-300 bg-white/95 px-2.5 py-1 font-mono text-[11px] text-slate-600 shadow-xs backdrop-blur-sm tabular-nums dark:border-slate-700 dark:bg-[#111a27]/95 dark:text-slate-300">
+            <div className="hidden items-center gap-2 rounded-md border border-slate-300 bg-white/95 px-2.5 py-1.5 font-mono text-[11px] text-slate-600 shadow-xs backdrop-blur-sm tabular-nums sm:flex dark:border-slate-700 dark:bg-[#111a27]/95 dark:text-slate-300">
               <span ref={hudCoordRef}>X:0 Y:0</span>
               <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
                 |
@@ -4576,7 +4613,8 @@ export function BlueprintHybridCanvas() {
               <button
                 type="button"
                 onClick={() => stepZoom(0.8)}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                aria-label="缩小视图"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
                 title="缩小视图"
               >
                 <Minus className="h-3.5 w-3.5" />
@@ -4584,7 +4622,8 @@ export function BlueprintHybridCanvas() {
               <button
                 type="button"
                 onClick={() => fitCameraToNodes(undefined, 1.15)}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center border-x border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                aria-label="适配全局图纸视角"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center border-x border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
                 title="适配全局图纸视角"
               >
                 <Maximize2 className="h-3.5 w-3.5" />
@@ -4592,7 +4631,8 @@ export function BlueprintHybridCanvas() {
               <button
                 type="button"
                 onClick={() => stepZoom(1.25)}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                aria-label="放大视图"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
                 title="放大视图"
               >
                 <Plus className="h-3.5 w-3.5" />

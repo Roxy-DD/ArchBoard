@@ -16,6 +16,7 @@ import {
 import {toast} from 'sonner';
 import {GRAPH_PRESETS} from '../data/presets';
 import {computeLayoutAsync} from '../engine/workerClient';
+import {useDialogA11y} from '../hooks/useDialogA11y';
 import {useArchStore} from '../store/useArchStore';
 import type {CanvasNode, InfoSegment} from '../types/canvas';
 
@@ -60,20 +61,10 @@ export function CommandPalette() {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const scrollParentRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const isLayoutBusyRef = useRef(false);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setOpen(!isOpen);
-      } else if (e.key === 'Escape' && isOpen) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, setOpen]);
+  useDialogA11y(isOpen, dialogRef, () => setOpen(false));
 
   useEffect(() => {
     if (isOpen) {
@@ -252,11 +243,16 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/40 pt-[13vh] backdrop-blur-[1.5px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/40 px-4 pt-[13vh] backdrop-blur-[1.5px]"
       onClick={() => setOpen(false)}
+      role="dialog"
+      aria-modal="true"
+      aria-label="全局命令与图元检索"
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xl dark:border-slate-700 dark:bg-[#111a27]"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-xl overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xl focus:outline-none dark:border-slate-700 dark:bg-[#111a27]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 border-b border-slate-200 px-3.5 py-2.5 dark:border-slate-700/80">

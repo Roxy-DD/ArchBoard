@@ -1,4 +1,4 @@
-import type {CanvasEdge, CanvasGroup, CanvasNode, InfoSegment} from '../types/canvas';
+import type {CanvasEdge, CanvasGroup, CanvasNode, InfoSegment, StoryStep} from '../types/canvas';
 
 export interface ProjectTemplate {
   id: 'c4-enterprise-clean' | 'c4-ecommerce-faulty' | 'rust-ownership-memory' | 'base-minimal' | 'industrial-10k' | 'blank';
@@ -9,6 +9,7 @@ export interface ProjectTemplate {
   edges: CanvasEdge[];
   segments: InfoSegment[];
   groups: CanvasGroup[];
+  stories?: StoryStep[];
 }
 
 export function createC4EnterpriseCleanProject(): ProjectTemplate {
@@ -524,6 +525,39 @@ export function createC4EnterpriseCleanProject(): ProjectTemplate {
     },
   ];
 
+  const stories: StoryStep[] = [
+    {
+      id: 'c4-story-ingress',
+      title: '零信任边缘接入与鉴权切片',
+      narrative:
+        'Web 门户与移动端请求先汇聚至 Envoy 边缘网关，再经由 OAuth2 鉴权中心验证身份；连线上的 blockedSegmentIds 精确拦截原始下单载荷，仅向鉴权域投递会话 JWT，确保最小权限边界。',
+      focusNodeIds: ['ent-web', 'ent-app', 'ent-envoy', 'ent-auth'],
+      focusEdgeIds: ['ent-e-web-envoy', 'ent-e-app-envoy', 'ent-e-envoy-auth'],
+      accentColor: '#2563eb',
+      cameraZoom: 0.96,
+    },
+    {
+      id: 'c4-story-core-risk',
+      title: '核心订单 Saga 与实时反欺诈熔断',
+      narrative:
+        '鉴权通过后进入订单聚合核心，并行驱动分布式库存锁、清结算编排与反欺诈引擎；虚线反馈回路将高危风险特征熔断回灌至 Envoy 边缘网关与清分状态回写，形成受控的跨周期闭环。',
+      focusNodeIds: ['ent-order', 'ent-inv', 'ent-pay', 'ent-fraud'],
+      focusEdgeIds: ['ent-e-order-inv', 'ent-e-order-pay', 'ent-fb-pay-order', 'ent-fb-fraud-envoy'],
+      accentColor: '#9e3b2b',
+      cameraZoom: 0.88,
+    },
+    {
+      id: 'c4-story-data-sink',
+      title: '事件总线汇总与全量可观测性落盘',
+      narrative:
+        '核心事务与风控评分最终汇入 Kafka 事件总线与 Flink 实时流算子，分别流向交易主库 PG、ClickHouse 实时数仓与消息触达中心。每个终端节点上的色条均与上游唯一字段严格守恒对齐。',
+      focusNodeIds: ['ent-kafka', 'ent-flink', 'ent-pg', 'ent-ck', 'ent-notify'],
+      focusEdgeIds: ['ent-e-kafka-flink', 'ent-e-kafka-ck', 'ent-e-flink-ck', 'ent-e-flink-notify'],
+      accentColor: '#0d9488',
+      cameraZoom: 0.86,
+    },
+  ];
+
   return {
     id: 'c4-enterprise-clean',
     fileName: 'c4-enterprise-nested.arch.json',
@@ -533,6 +567,7 @@ export function createC4EnterpriseCleanProject(): ProjectTemplate {
     edges,
     segments,
     groups,
+    stories,
   };
 }
 
